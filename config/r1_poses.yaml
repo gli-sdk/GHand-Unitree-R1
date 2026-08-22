@@ -1,0 +1,162 @@
+# R1 upper body poses and hand poses for R1Ghand simulation
+# All joint angles in radians
+
+arm_joints:
+  - waist_roll_joint
+  - waist_yaw_joint
+  - left_shoulder_pitch_joint
+  - left_shoulder_roll_joint
+  - left_shoulder_yaw_joint
+  - left_elbow_joint
+  - left_wrist_roll_joint
+  - right_shoulder_pitch_joint
+  - right_shoulder_roll_joint
+  - right_shoulder_yaw_joint
+  - right_elbow_joint
+  - right_wrist_roll_joint
+
+hand_active_joints:
+  # Left hand
+  - left_thumb_mcp
+  - left_thumb_tmc_fe
+  - left_thumb_tmc_aa
+  - left_thumb_tmc_ps
+  - left_index_pip
+  - left_index_mcp
+  - left_ff_mcp_aa
+  - left_middle_pip
+  - left_middle_mcp
+  - left_ring_pip
+  - left_ring_mcp
+  - left_little_pip
+  - left_little_mcp
+  - left_index_dip
+  - left_middle_dip
+  - left_ring_dip
+  - left_little_dip
+  - left_thumb_ip
+  # Right hand
+  - right_thumb_mcp
+  - right_thumb_tmc_fe
+  - right_thumb_tmc_aa
+  - right_thumb_tmc_ps
+  - right_index_pip
+  - right_index_mcp
+  - right_ff_mcp_aa
+  - right_middle_pip
+  - right_middle_mcp
+  - right_ring_pip
+  - right_ring_mcp
+  - right_little_pip
+  - right_little_mcp
+  - right_index_dip
+  - right_middle_dip
+  - right_ring_dip
+  - right_little_dip
+  - right_thumb_ip
+
+arm_poses:
+  neutral:
+    waist_roll_joint: 0.0
+    waist_yaw_joint: 0.0
+    left_shoulder_pitch_joint: 0.0
+    left_shoulder_roll_joint: 0.0
+    left_shoulder_yaw_joint: 0.0
+    left_elbow_joint: 0.0
+    left_wrist_roll_joint: 0.0
+    right_shoulder_pitch_joint: 0.0
+    right_shoulder_roll_joint: 0.0
+    right_shoulder_yaw_joint: 0.0
+    right_elbow_joint: 0.0
+    right_wrist_roll_joint: 0.0
+
+  home:
+    # Current slider values from sim teleop
+    waist_roll_joint: 0.0
+    waist_yaw_joint: 0.0
+    left_shoulder_pitch_joint: 0.25
+    left_shoulder_roll_joint: 0.05
+    left_shoulder_yaw_joint: -0.11
+    left_elbow_joint: 1.22
+    left_wrist_roll_joint: -1.64
+    right_shoulder_pitch_joint: 0.20
+    right_shoulder_roll_joint: 0.05
+    right_shoulder_yaw_joint: 0.0
+    right_elbow_joint: 1.16
+    right_wrist_roll_joint: 1.78
+
+hand_poses:
+  open:
+    # Left hand open - all joints at 0 (or near 0 for safety)
+    left_thumb_mcp: 0.087
+    left_thumb_tmc_fe: 0.14
+    left_thumb_tmc_aa: 0.96
+    left_thumb_tmc_ps: 0.14
+    left_index_pip: 0.0
+    left_index_mcp: 0.0
+    left_ff_mcp_aa: 0.0
+    left_middle_pip: 0.0
+    left_middle_mcp: 0.0
+    left_ring_pip: 0.0
+    left_ring_mcp: 0.0
+    left_little_pip: 0.0
+    left_little_mcp: 0.0
+    # Right hand open
+    right_thumb_mcp: 0.087
+    right_thumb_tmc_fe: 0.14
+    right_thumb_tmc_aa: 0.96
+    right_thumb_tmc_ps: 0.14
+    right_index_pip: 0.0
+    right_index_mcp: 0.0
+    right_ff_mcp_aa: 0.0
+    right_middle_pip: 0.0
+    right_middle_mcp: 0.0
+    right_ring_pip: 0.0
+    right_ring_mcp: 0.0
+    right_little_pip: 0.0
+    right_little_mcp: 0.0
+
+  grasp:
+    # Left hand gentle grasp
+    left_thumb_mcp: 0.59
+    left_thumb_tmc_fe: 0.40
+    left_thumb_tmc_aa: 1.01
+    left_thumb_tmc_ps: 0.55
+    left_index_pip: 1.05
+    left_index_mcp: 1.05
+    left_ff_mcp_aa: 0.0
+    left_middle_pip: 1.05
+    left_middle_mcp: 1.05
+    left_ring_pip: 1.05
+    left_ring_mcp: 1.05
+    left_little_pip: 0.96
+    left_little_mcp: 1.05
+    # Right hand gentle grasp
+    right_thumb_mcp: 0.59
+    right_thumb_tmc_fe: 0.40
+    right_thumb_tmc_aa: 1.01
+    right_thumb_tmc_ps: 0.55
+    right_index_pip: 1.05
+    right_index_mcp: 1.05
+    right_ff_mcp_aa: 0.0
+    right_middle_pip: 1.05
+    right_middle_mcp: 1.05
+    right_ring_pip: 1.05
+    right_ring_mcp: 1.05
+    right_little_pip: 0.96
+    right_little_mcp: 1.05
+
+dip_coupling_ratio: 0.67
+
+timings:
+  home: 60
+  reach: 150
+  reset: 120
+
+scene:
+  pedestal:
+    pos: [0.0, 0.0, 0.72]
+    size: [0.20, 0.15, 0.02]
+  robot_root_pos: [4.0, 0.0, 0.555]
+  table_pos: [0.0, 0.0, 0.355]
+  robot_root_rot: [1.0, 0.0, 0.0, 0.0]  # identity (w,x,y,z quat)

@@ -1,0 +1,71 @@
+tpdo_sizes: [636, 708]
+
+adapter: eno1
+slave_offset: 0
+
+joint_base_to_ghand_id:
+  thumb_mcp: 1
+  thumb_tmc_fe: 2
+  thumb_tmc_aa: 3
+  thumb_tmc_ps: 4
+  index_pip: 6
+  index_mcp: 7
+  ff_mcp_aa: 8
+  middle_pip: 10
+  middle_mcp: 11
+  ring_pip: 13
+  ring_mcp: 14
+  little_pip: 16
+  little_mcp: 17
+  ff_pip: 6
+  ff_mcp: 7
+  mf_pip: 10
+  mf_mcp: 11
+  rf_pip: 13
+  rf_mcp: 14
+  lf_pip: 16
+  lf_mcp: 17
+
+hw_limits_deg:
+  thumb_mcp: [0.0, 66.0]
+  thumb_tmc_fe: [0.0, 50.0]
+  thumb_tmc_aa: [20.0, 90.0]
+  thumb_tmc_ps: [-10.0, 60.0]
+  index_pip: [0.0, 80.0]
+  index_mcp: [0.0, 90.0]
+  ff_mcp_aa: [-10.0, 10.0]
+  middle_pip: [0.0, 90.0]
+  middle_mcp: [0.0, 90.0]
+  ring_pip: [0.0, 90.0]
+  ring_mcp: [0.0, 90.0]
+  little_pip: [0.0, 74.0]
+  little_mcp: [0.0, 90.0]
+  ff_pip: [0.0, 80.0]
+  ff_mcp: [0.0, 90.0]
+  mf_pip: [0.0, 90.0]
+  mf_mcp: [0.0, 90.0]
+  rf_pip: [0.0, 90.0]
+  rf_mcp: [0.0, 90.0]
+  lf_pip: [0.0, 74.0]
+  lf_mcp: [0.0, 90.0]
+
+shm:
+  cmd_name: /r1ghand_bridge_shm
+  state_name: /r1ghand_bridge_state
+  cmd_size: 64
+  state_size: 52
+  joint_count: 13
+  joint_idx:
+    left_shoulder_pitch_joint: 0
+    left_shoulder_roll_joint: 1
+    left_shoulder_yaw_joint: 2
+    left_elbow_joint: 3
+    left_wrist_roll_joint: 4
+    right_shoulder_pitch_joint: 5
+    right_shoulder_roll_joint: 6
+    right_shoulder_yaw_joint: 7
+    right_elbow_joint: 8
+    right_wrist_roll_joint: 9
+    head_pitch_joint: 10
+    head_yaw_joint: 11
+    waist_yaw_joint: 12

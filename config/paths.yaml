@@ -1,0 +1,32 @@
+package:
+  poses_yaml: config/r1_poses.yaml
+  usd: usd/v2/R1Ghand.usda
+  urdf: urdf/R1Ghand.urdf
+  ik_urdf: urdf/r1_a5.urdf
+  ik_urdf_dir: urdf
+  hw_config: config/r1ghand_hw.json
+  recordings_real: recordings/real
+  recordings_sim: recordings/sim
+  ik_cache: scripts/r1_a5_ik_cache.pkl
+  ik_casadi_cache: scripts/r1_a5_ik_casadi_cache.pkl
+  run_glove_sh: scripts/run_glove.sh
+  run_pico_dual_bridge_sh: scripts/run_pico_dual_bridge.sh
+
+runtime:
+  control_file: tmp/r1ghand_control.json
+  state_file: tmp/r1ghand_state.json
+  object_control_file: tmp/r1ghand_object_ctrl.json
+  object_state_file: tmp/r1ghand_object_state.json
+
+pico:
+  state_file: /tmp/r1_pico_state.json
+  cmd_file: /tmp/r1_pico_cmd.json
+
+glove:
+  state_file: /tmp/r1_glove_state.json
+
+sdk:
+  unitree_sdk2: ~/unitree_sdk2
+  adaptive_grasp_src: ~/GHand-Python-SDK/src
+  manus_bin: ~/ghand-manus-teleop-cpp/build-linux/ghand_teleop
+  manus_build_dir: ~/ghand-manus-teleop-cpp/build-linux

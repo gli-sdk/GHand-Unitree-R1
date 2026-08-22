@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# 虚拟环境 / 缓存
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 日志 / 临时
+*.log
+/tmp/
+
+# 编辑器 / IDE
+.vscode/
+.idea/
+*.swp
+/.claude/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# Isaac Lab / RL 训练产物（体积大，按需保留）
+logs/
+
+# R1Ghand 特有：备份 / 运行期缓存
+*.bak*
+*.pkl
+*.casadi
+out*.json
+
+# 遥操录制数据与外部依赖（体积大，不入库；重新生成方法见 README）
+/recordings/
+/external/
+
+# USD 旧转换版本（只保留 usd/v2）
+/usd/R1Ghand*/
+
+# USD 转换产物（含本机绝对路径与哈希缓存，重新生成方法见 README §6）
+usd/config.yaml
+usd/v2/config.yaml
+.asset_hash
+
+# 手部网格备份
+/meshes/hand.bak/
+
+# 本地编译的桥二进制（源码在 scripts/，用 build_r1_bridges.sh 构建）
+scripts/r1_dds_bridge
+scripts/r1_arm_json_bridge

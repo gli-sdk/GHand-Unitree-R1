@@ -1,0 +1,103 @@
+arm10_joints:
+  - left_shoulder_pitch_joint
+  - left_shoulder_roll_joint
+  - left_shoulder_yaw_joint
+  - left_elbow_joint
+  - left_wrist_roll_joint
+  - right_shoulder_pitch_joint
+  - right_shoulder_roll_joint
+  - right_shoulder_yaw_joint
+  - right_elbow_joint
+  - right_wrist_roll_joint
+
+hand_base_joints:
+  - thumb_mcp
+  - thumb_tmc_fe
+  - thumb_tmc_aa
+  - thumb_tmc_ps
+  - index_pip
+  - index_mcp
+  - ff_mcp_aa
+  - middle_pip
+  - middle_mcp
+  - ring_pip
+  - ring_mcp
+  - little_pip
+  - little_mcp
+
+hand_left_joints:
+  - left_thumb_mcp
+  - left_thumb_tmc_fe
+  - left_thumb_tmc_aa
+  - left_thumb_tmc_ps
+  - left_index_pip
+  - left_index_mcp
+  - left_ff_mcp_aa
+  - left_middle_pip
+  - left_middle_mcp
+  - left_ring_pip
+  - left_ring_mcp
+  - left_little_pip
+  - left_little_mcp
+
+hand_right_joints:
+  - right_thumb_mcp
+  - right_thumb_tmc_fe
+  - right_thumb_tmc_aa
+  - right_thumb_tmc_ps
+  - right_index_pip
+  - right_index_mcp
+  - right_ff_mcp_aa
+  - right_middle_pip
+  - right_middle_mcp
+  - right_ring_pip
+  - right_ring_mcp
+  - right_little_pip
+  - right_little_mcp
+
+curl_left_joints:
+  - left_thumb_mcp
+  - left_thumb_tmc_fe
+  - left_index_pip
+  - left_index_mcp
+  - left_middle_pip
+  - left_middle_mcp
+  - left_ring_pip
+  - left_ring_mcp
+  - left_little_pip
+  - left_little_mcp
+
+curl_right_joints:
+  - right_thumb_mcp
+  - right_thumb_tmc_fe
+  - right_index_pip
+  - right_index_mcp
+  - right_middle_pip
+  - right_middle_mcp
+  - right_ring_pip
+  - right_ring_mcp
+  - right_little_pip
+  - right_little_mcp
+
+glove_mirror_joints:
+  - thumb_tmc_aa
+  - ff_mcp_aa
+
+glove_input_aliases:
+  index_mcp_aa: ff_mcp_aa
+  ff_mcp_aa: ff_mcp_aa
+
+manus_active_joints:
+  - [0, little_mcp]
+  - [1, little_pip]
+  - [3, ring_mcp]
+  - [4, ring_pip]
+  - [6, middle_mcp]
+  - [7, middle_pip]
+  - [9, ff_mcp_aa]
+  - [10, index_mcp]
+  - [11, index_pip]
+  - [13, thumb_tmc_ps]
+  - [14, thumb_tmc_aa]
+  - [15, thumb_tmc_fe]
+  - [16, thumb_mcp]

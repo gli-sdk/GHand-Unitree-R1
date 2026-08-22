@@ -1,0 +1,44 @@
+gains:
+  arm_stiffness: 400.0
+  arm_damping: 50.0
+  hand_stiffness: 200.0
+  hand_damping: 100.0
+  hand_armature: 0.05
+
+friction:
+  static: 25.0
+  dynamic: 18.0
+  restitution: 0.0
+
+smoothing:
+  alpha_slider: 0.85
+  alpha_arm: 0.30
+  alpha_preset: 0.85
+
+solver:
+  max_depenetration_velocity: 0.1
+  position_iterations: 48
+  velocity_iterations: 12
+
+hand:
+  dip_coupling_ratio: 0.67
+  dip_to_pip:
+    index_dip: index_pip
+    middle_dip: middle_pip
+    ring_dip: ring_pip
+    little_dip: little_pip
+
+grasp:
+  speed: 0.03
+  block_tolerance: 0.06
+  step_limit: 200
+
+table:
+  top_size: [1.2, 0.9, 0.03]
+  leg_radius: 0.03
+  offset_x: 0.35
+  surface_drop: 0.20
+
+extra_adjacent_pairs:
+  - [left_elbow_link, left_base_link]
+  - [right_elbow_link, right_base_link]
