@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R1 Upper Body URDF
+     Extracted from unitree_robots/r1/R1_C++.xml
+     Legs removed. Used as base for R1 + GHand5 integration.
+     Mesh paths: package://R1Ghand/meshes/r1/ (replaced at build time)
+-->
+<robot name="r1_upper">
+  <!-- ===== Pelvis ===== -->
+  <link name="pelvis">
+    <inertial>
+      <origin xyz="0.0269881 0.000184581 -0.0704106" rpy="0 0 0"/>
+      <mass value="2.25001"/>
+      <inertia ixx="0.00646721" ixy="0" ixz="0" iyy="0.00620017" iyz="0" izz="0.00381749"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="meshes/pelvis_link.STL"/>
+      </geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="meshes/pelvis_link.STL"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- ===== Waist Roll ===== -->
+  <joint name="waist_roll_joint" type="revolute">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="pelvis"/>
+    <child link="waist_roll_link"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.5236" upper="0.5236" effort="60" velocity="6.28"/>
+  </joint>
+  <link name="waist_roll_link">
+    <inertial>
+      <origin xyz="0.030601 0 0.004788" rpy="0 0 0"/>
+      <mass value="0.920736"/>
+      <inertia ixx="0.000806008" ixy="0" ixz="0" iyy="0.000734" iyz="0" izz="0.000677992"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.0325 0 0.049" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/waist_roll_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.0325 0 0.049" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/waist_roll_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- ===== Waist Yaw → Torso ===== -->
+  <joint name="waist_yaw_joint" type="revolute">
+    <origin xyz="0.0325 0 0.049" rpy="0 0 0"/>
+    <parent link="waist_roll_link"/>
+    <child link="torso_link"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.618" upper="2.618" effort="60" velocity="6.28"/>
+  </joint>
+  <link name="torso_link">
+    <inertial>
+      <origin xyz="0.000409289 -0.000333222 0.181216" rpy="0 0 0"/>
+      <mass value="7.3387"/>
+      <inertia ixx="0.110151" ixy="0" ixz="0" iyy="0.10028" iyz="0" izz="0.0271256"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/waist_yaw_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.02 0 0.12" rpy="0 0 0"/>
+      <geometry><box size="0.15 0.14 0.18"/></geometry>
+    </collision>
+    <!-- Head visual (fixed to torso) -->
+    <visual>
+      <origin xyz="-0.006 0.03155 0.255" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/head_pitch_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0049874 0 0.3715" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/head_yaw_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+  </link>
+
+  <!-- ======================================================================== -->
+  <!-- LEFT ARM -->
+  <!-- ======================================================================== -->
+
+  <!-- Left Shoulder Pitch -->
+  <joint name="left_shoulder_pitch_joint" type="revolute">
+    <origin xyz="0 0.085688 0.19749" rpy="0 0 0"/>
+    <parent link="torso_link"/>
+    <child link="left_shoulder_pitch_link"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.1416" upper="2.0944" effort="60" velocity="6.28"/>
+  </joint>
+  <link name="left_shoulder_pitch_link">
+    <inertial>
+      <origin xyz="0.00294386 0.0447687 -0.0228687" rpy="0 0 0"/>
+      <mass value="0.83795"/>
+      <inertia ixx="0.000664554" ixy="0" ixz="0" iyy="0.000644431" iyz="0" izz="0.000530845"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_shoulder_pitch_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_shoulder_pitch_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Left Shoulder Roll -->
+  <joint name="left_shoulder_roll_joint" type="revolute">
+    <origin xyz="0.03445 0.047132 -0.025693" rpy="0 0 0"/>
+    <parent link="left_shoulder_pitch_link"/>
+    <child link="left_shoulder_roll_link"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.22689" upper="2.4784" effort="60" velocity="6.28"/>
+  </joint>
+  <link name="left_shoulder_roll_link">
+    <inertial>
+      <origin xyz="-0.037828 0.003967 -0.066496" rpy="0 0 0"/>
+      <mass value="0.740212"/>
+      <inertia ixx="0.00108994" ixy="0" ixz="0" iyy="0.000995148" iyz="0" izz="0.000547915"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_shoulder_roll_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_shoulder_roll_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Left Shoulder Yaw -->
+  <joint name="left_shoulder_yaw_joint" type="revolute">
+    <origin xyz="-0.03445 0.0043 -0.10835" rpy="0 0 0"/>
+    <parent link="left_shoulder_roll_link"/>
+    <child link="left_shoulder_yaw_link"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.9199" upper="1.9199" effort="33" velocity="6.28"/>
+  </joint>
+  <link name="left_shoulder_yaw_link">
+    <inertial>
+      <origin xyz="0.013143 -0.004355 -0.072948" rpy="0 0 0"/>
+      <mass value="0.738441"/>
+      <inertia ixx="0.000862551" ixy="0" ixz="0" iyy="0.000851784" iyz="0" izz="0.000435665"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_shoulder_yaw_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_shoulder_yaw_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Left Elbow -->
+  <joint name="left_elbow_joint" type="revolute">
+    <origin xyz="0.016191 0.026461 -0.082858" rpy="0 0 0"/>
+    <parent link="left_shoulder_yaw_link"/>
+    <child link="left_elbow_link"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.97564" upper="2.1852" effort="33" velocity="6.28"/>
+  </joint>
+  <link name="left_elbow_link">
+    <inertial>
+      <origin xyz="0.072371 -0.024612 -0.011566" rpy="0 0 0"/>
+      <mass value="0.759419"/>
+      <inertia ixx="0.000969031" ixy="0" ixz="0" iyy="0.000938046" iyz="0" izz="0.000470923"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_elbow_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/left_elbow_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Left Wrist Roll (hand mount point) — R1 fake hand removed, GHand5 attaches here -->
+  <joint name="left_wrist_roll_joint" type="revolute">
+    <origin xyz="0.11218 -0.03002 -0.011702" rpy="0 0 0"/>
+    <parent link="left_elbow_link"/>
+    <child link="left_wrist_roll_link"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.9199" upper="1.9199" effort="33" velocity="6.28"/>
+  </joint>
+  <link name="left_wrist_roll_link">
+    <inertial>
+      <origin xyz="0.068045 -0.001688 0.001392" rpy="0 0 0"/>
+      <mass value="0.324767"/>
+      <inertia ixx="0.000717953" ixy="0" ixz="0" iyy="0.000704181" iyz="0" izz="0.000156865"/>
+    </inertial>
+    <!-- Original R1 wrist mesh REMOVED — GHand5 left hand attaches here -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><sphere radius="0.015"/></geometry>
+      <material name=""><color rgba="1 0 0 1"/></material>
+    </visual>
+  </link>
+
+  <!-- ======================================================================== -->
+  <!-- RIGHT ARM -->
+  <!-- ======================================================================== -->
+
+  <!-- Right Shoulder Pitch -->
+  <joint name="right_shoulder_pitch_joint" type="revolute">
+    <origin xyz="0 -0.085688 0.19749" rpy="0 0 0"/>
+    <parent link="torso_link"/>
+    <child link="right_shoulder_pitch_link"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.1416" upper="2.0944" effort="60" velocity="6.28"/>
+  </joint>
+  <link name="right_shoulder_pitch_link">
+    <inertial>
+      <origin xyz="0.00294386 -0.0447687 -0.0228687" rpy="0 0 0"/>
+      <mass value="0.83795"/>
+      <inertia ixx="0.000664554" ixy="0" ixz="0" iyy="0.000644431" iyz="0" izz="0.000530845"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_shoulder_pitch_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_shoulder_pitch_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Right Shoulder Roll -->
+  <joint name="right_shoulder_roll_joint" type="revolute">
+    <origin xyz="0.03445 -0.047132 -0.025693" rpy="0 0 0"/>
+    <parent link="right_shoulder_pitch_link"/>
+    <child link="right_shoulder_roll_link"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-2.47849" upper="0.2268" effort="60" velocity="6.28"/>
+  </joint>
+  <link name="right_shoulder_roll_link">
+    <inertial>
+      <origin xyz="-0.037828 -0.003967 -0.066496" rpy="0 0 0"/>
+      <mass value="0.740212"/>
+      <inertia ixx="0.00108994" ixy="0" ixz="0" iyy="0.000995148" iyz="0" izz="0.000547915"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_shoulder_roll_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_shoulder_roll_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Right Shoulder Yaw -->
+  <joint name="right_shoulder_yaw_joint" type="revolute">
+    <origin xyz="-0.03445 -0.0043 -0.10835" rpy="0 0 0"/>
+    <parent link="right_shoulder_roll_link"/>
+    <child link="right_shoulder_yaw_link"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.9199" upper="1.9199" effort="33" velocity="6.28"/>
+  </joint>
+  <link name="right_shoulder_yaw_link">
+    <inertial>
+      <origin xyz="0.013143 0.004355 -0.072948" rpy="0 0 0"/>
+      <mass value="0.738441"/>
+      <inertia ixx="0.000862551" ixy="0" ixz="0" iyy="0.000851784" iyz="0" izz="0.000435665"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_shoulder_yaw_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_shoulder_yaw_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Right Elbow -->
+  <joint name="right_elbow_joint" type="revolute">
+    <origin xyz="0.016191 -0.026461 -0.082858" rpy="0 0 0"/>
+    <parent link="right_shoulder_yaw_link"/>
+    <child link="right_elbow_link"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.97564" upper="2.1852" effort="33" velocity="6.28"/>
+  </joint>
+  <link name="right_elbow_link">
+    <inertial>
+      <origin xyz="0.072371 0.024612 -0.011566" rpy="0 0 0"/>
+      <mass value="0.759419"/>
+      <inertia ixx="0.000969031" ixy="0" ixz="0" iyy="0.000938046" iyz="0" izz="0.000470923"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_elbow_link.STL"/></geometry>
+      <material name=""><color rgba="0.792 0.820 0.933 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/right_elbow_link.STL"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Right Wrist Roll (hand mount point) — R1 fake hand removed, GHand5 attaches here -->
+  <joint name="right_wrist_roll_joint" type="revolute">
+    <origin xyz="0.11218 0.03002 -0.011702" rpy="0 0 0"/>
+    <parent link="right_elbow_link"/>
+    <child link="right_wrist_roll_link"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.9199" upper="1.9199" effort="33" velocity="6.28"/>
+  </joint>
+  <link name="right_wrist_roll_link">
+    <inertial>
+      <origin xyz="0.068045 0.001688 0.001392" rpy="0 0 0"/>
+      <mass value="0.324767"/>
+      <inertia ixx="0.000717953" ixy="0" ixz="0" iyy="0.000704181" iyz="0" izz="0.000156865"/>
+    </inertial>
+    <!-- Original R1 wrist mesh REMOVED — GHand5 right hand attaches here -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><sphere radius="0.015"/></geometry>
+      <material name=""><color rgba="0 0 1 1"/></material>
+    </visual>
+  </link>
+
+</robot>

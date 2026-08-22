@@ -1,0 +1,159 @@
+<mujoco model="ghand5-left">
+  <compiler angle="radian"/>
+
+  <option timestep="0.002" iterations="50" solver="Newton" tolerance="1e-10"/>
+
+  <default>
+    <joint damping="0.5" armature="0.01"/>
+    <motor ctrlrange="-1 1" ctrllimited="true"/>
+  </default>
+
+  <asset>
+    <mesh name="base_link" content_type="model/stl" file="../meshes/hand/left/base_link.STL"/>
+    <mesh name="little_mcp_link" content_type="model/stl" file="../meshes/hand/left/little_mcp_link.STL"/>
+    <mesh name="little_pip_link" content_type="model/stl" file="../meshes/hand/left/little_pip_link.STL"/>
+    <mesh name="little_dip_link" content_type="model/stl" file="../meshes/hand/left/little_dip_link.STL"/>
+    <mesh name="ring_mcp_link" content_type="model/stl" file="../meshes/hand/left/ring_mcp_link.STL"/>
+    <mesh name="ring_pip_link" content_type="model/stl" file="../meshes/hand/left/ring_pip_link.STL"/>
+    <mesh name="ring_dip_link" content_type="model/stl" file="../meshes/hand/left/ring_dip_link.STL"/>
+    <mesh name="middle_mcp_link" content_type="model/stl" file="../meshes/hand/left/middle_mcp_link.STL"/>
+    <mesh name="middle_pip_link" content_type="model/stl" file="../meshes/hand/left/middle_pip_link.STL"/>
+    <mesh name="middle_dip_link" content_type="model/stl" file="../meshes/hand/left/middle_dip_link.STL"/>
+    <mesh name="ff_mcp_aa_link" content_type="model/stl" file="../meshes/hand/left/ff_mcp_aa_link.STL"/>
+    <mesh name="index_mcp_link" content_type="model/stl" file="../meshes/hand/left/index_mcp_link.STL"/>
+    <mesh name="index_pip_link" content_type="model/stl" file="../meshes/hand/left/index_pip_link.STL"/>
+    <mesh name="index_dip_link" content_type="model/stl" file="../meshes/hand/left/index_dip_link.STL"/>
+    <mesh name="thumb_tmc_ps_link" content_type="model/stl" file="../meshes/hand/left/thumb_tmc_ps_link.STL"/>
+    <mesh name="thumb_tmc_aa_link" content_type="model/stl" file="../meshes/hand/left/thumb_tmc_aa_link.STL"/>
+    <mesh name="thumb_tmc_fe_link" content_type="model/stl" file="../meshes/hand/left/thumb_tmc_fe_link.STL"/>
+    <mesh name="thumb_mcp_link" content_type="model/stl" file="../meshes/hand/left/thumb_mcp_link.STL"/>
+    <mesh name="thumb_ip_link" content_type="model/stl" file="../meshes/hand/left/thumb_ip_link.STL"/>
+  </asset>
+
+  <worldbody>
+    <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="base_link"/>
+    <!-- ===== 小指 (Little Finger) ===== -->
+    <body name="little_mcp_link" pos="0.0341852 0.0010527 0.0926708" quat="0.682158 0 0.731205 0">
+      <inertial pos="-0.0148712 0.0050321 -3.90397e-05" quat="0.509362 0.506467 0.492119 0.491794" mass="0.0264425" diaginertia="3.74741e-06 3.38698e-06 1.12396e-06"/>
+      <joint name="little_mcp" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+      <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="little_mcp_link"/>
+      <body name="little_pip_link" pos="-0.0358289 0.00696708 0">
+        <inertial pos="-0.00970679 -0.00148918 -3.2488e-05" quat="0.466563 0.476451 0.530225 0.523617" mass="0.0106102" diaginertia="7.08909e-07 4.6819e-07 3.86091e-07"/>
+        <joint name="little_pip" pos="0 0 0" axis="0 0 1" range="0 1.65806" limited="true"/>
+        <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="little_pip_link"/>
+        <body name="little_dip_link" pos="-0.0179228 -0.00526165 0">
+          <inertial pos="-0.0108227 0.00329547 -3.01592e-07" quat="0.548701 0.54876 0.445802 0.446149" mass="0.017857" diaginertia="6.93961e-07 5.82557e-07 3.26787e-07"/>
+          <joint name="little_dip" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+          <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="little_dip_link"/>
+        </body>
+      </body>
+    </body>
+    <!-- ===== 无名指 (Ring Finger) ===== -->
+    <body name="ring_mcp_link" pos="0.0135356 0.0010527 0.0963961" quat="0.694099 0 0.71988 0">
+      <inertial pos="-0.0200177 0.00499797 -1.85031e-05" quat="0.508883 0.5077 0.491182 0.491954" mass="0.0343135" diaginertia="5.96065e-06 5.50745e-06 1.44164e-06"/>
+      <joint name="ring_mcp" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+      <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="ring_mcp_link"/>
+      <body name="ring_pip_link" pos="-0.0444122 0.00702323 0">
+        <inertial pos="-0.0129148 -0.00162997 -2.88218e-05" quat="0.470927 0.477156 0.526237 0.523091" mass="0.0144399" diaginertia="1.1668e-06 9.20913e-07 4.71875e-07"/>
+        <joint name="ring_pip" pos="0 0 0" axis="0 0 1" range="0 1.74533" limited="true"/>
+        <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="ring_pip_link"/>
+        <body name="ring_dip_link" pos="-0.0229863 -0.005064 0">
+          <inertial pos="-0.0109605 0.00395378 -1.63905e-07" quat="0.556135 0.556161 0.436518 0.436865" mass="0.0185889" diaginertia="7.50878e-07 6.40953e-07 3.42201e-07"/>
+          <joint name="ring_dip" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+          <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="ring_dip_link"/>
+        </body>
+      </body>
+    </body>
+    <!-- ===== 中指 (Middle Finger) ===== -->
+    <body name="middle_mcp_link" pos="-0.00722798 0.0010527 0.0991316" quat="0.707107 0 0.707107 0">
+      <inertial pos="-0.0200176 0.00499799 -1.85265e-05" quat="0.50888 0.507702 0.491181 0.491956" mass="0.0343136" diaginertia="5.96067e-06 5.50746e-06 1.44165e-06"/>
+      <joint name="middle_mcp" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+      <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="middle_mcp_link"/>
+      <body name="middle_pip_link" pos="-0.0444122 0.00702323 0">
+        <inertial pos="-0.0129148 -0.00162996 -2.88204e-05" quat="0.470927 0.477156 0.526237 0.523091" mass="0.0144399" diaginertia="1.1668e-06 9.20912e-07 4.71875e-07"/>
+        <joint name="middle_pip" pos="0 0 0" axis="0 0 1" range="0 1.74533" limited="true"/>
+        <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="middle_pip_link"/>
+        <body name="middle_dip_link" pos="-0.0229863 -0.005064 0">
+          <inertial pos="-0.0109605 0.00395378 -1.46218e-07" quat="0.556134 0.556162 0.436521 0.436862" mass="0.0185888" diaginertia="7.50875e-07 6.40954e-07 3.422e-07"/>
+          <joint name="middle_dip" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+          <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="middle_dip_link"/>
+        </body>
+      </body>
+    </body>
+    <!-- ===== 食指 (Index Finger) ===== -->
+    <body name="ff_mcp_aa_link" pos="-0.028566 0.0135527 0.0959274" quat="0.707107 0.707107 0 0">
+      <inertial pos="1.64802e-07 -0.000374611 0.00649307" quat="0.705964 -0.0401762 0.0396197 0.705996" mass="0.00258838" diaginertia="6.01333e-08 3.8464e-08 3.62435e-08"/>
+      <joint name="ff_mcp_aa" pos="0 0 0" axis="0 0 1" range="-0.174533 0.174533" limited="true"/>
+      <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="ff_mcp_aa_link"/>
+      <body name="index_mcp_link" pos="0 0 0.0125" quat="0.5 -0.5 0.5 -0.5">
+        <inertial pos="-0.0203262 0.00517157 -1.51339e-05" quat="0.515512 0.514633 0.483774 0.485142" mass="0.0388434" diaginertia="6.3579e-06 5.9166e-06 1.69325e-06"/>
+        <joint name="index_mcp" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+        <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="index_mcp_link"/>
+        <body name="index_pip_link" pos="-0.0444028 0.00707732 0">
+          <inertial pos="-0.0129211 -0.00157947 -2.88222e-05" quat="0.471948 0.478184 0.525304 0.52217" mass="0.0144399" diaginertia="1.1668e-06 9.20912e-07 4.71875e-07"/>
+          <joint name="index_pip" pos="0 0 0" axis="0 0 1" range="0 1.74533" limited="true"/>
+          <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="index_pip_link"/>
+          <body name="index_dip_link" pos="-0.0230059 -0.00497412 0">
+            <inertial pos="-0.0109378 0.00401605 -1.52907e-07" quat="0.557374 0.5574 0.434938 0.435279" mass="0.0185888" diaginertia="7.50877e-07 6.40955e-07 3.422e-07"/>
+            <joint name="index_dip" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+            <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="index_dip_link"/>
+          </body>
+        </body>
+      </body>
+    </body>
+    <!-- ===== 拇指 (Thumb) ===== -->
+    <body name="thumb_tmc_ps_link" pos="-0.0134918 -0.0165473 0.0372" quat="0 0 0.707107 -0.707107">
+      <inertial pos="-0.00286579 8.1672e-05 0.00727706" quat="0.492129 0.482511 -0.527346 0.496889" mass="0.0504417" diaginertia="1.35066e-05 1.02736e-05 5.31856e-06"/>
+      <joint name="thumb_tmc_ps" pos="0 0 0" axis="0 0 -1" range="-0.174533 1.0472" limited="true"/>
+      <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="thumb_tmc_ps_link"/>
+      <body name="thumb_tmc_aa_link" pos="0.00380944 0.00759935 0.0089" quat="0.499801 0.499801 -0.500199 0.500199">
+        <inertial pos="-0.000429258 -0.00819858 -0.00188897" quat="0.598982 0.373852 -0.551692 0.443949" mass="0.00783292" diaginertia="3.74176e-07 2.24559e-07 1.85535e-07"/>
+        <joint name="thumb_tmc_aa" pos="0 0 0" axis="0 0 1" range="0.349066 1.5708" limited="true"/>
+        <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="thumb_tmc_aa_link"/>
+        <body name="thumb_tmc_fe_link" pos="0 -0.0169708 -0.000135303" quat="0.707107 0 -0.707107 0">
+          <inertial pos="0.00545676 -0.0189127 -4.16795e-05" quat="0.682256 0.691382 0.168454 0.167751" mass="0.0655984" diaginertia="1.71078e-05 1.33121e-05 6.3665e-06"/>
+          <joint name="thumb_tmc_fe" pos="0 0 0" axis="0 0 1" range="0 0.872665" limited="true"/>
+          <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="thumb_tmc_fe_link"/>
+          <body name="thumb_mcp_link" pos="0.0124047 -0.0401654 0">
+            <inertial pos="0.0102724 -0.0164716 -1.54047e-05" quat="0.665581 0.663954 0.241171 0.240838" mass="0.0211695" diaginertia="3.07452e-06 2.72197e-06 1.24607e-06"/>
+            <joint name="thumb_mcp" pos="0 0 0" axis="0 0 1" range="0 1.15192" limited="true"/>
+            <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="thumb_mcp_link"/>
+            <body name="thumb_ip_link" pos="0.0199996 -0.0292092 0">
+              <inertial pos="0.00298081 -0.0105432 4.29903e-05" quat="0.705063 0.702132 0.0686576 0.0719901" mass="0.0339879" diaginertia="1.96059e-06 1.61464e-06 9.5448e-07"/>
+              <joint name="thumb_ip" pos="0 0 0" axis="0 0 1" range="0 1.5708" limited="true"/>
+              <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="thumb_ip_link"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <!-- ===== 驱动器 (Actuators) - effort=100, velocity=100 ===== -->
+  <actuator>
+    <!-- 小指 -->
+    <motor name="little_mcp_motor" joint="little_mcp" gear="100" ctrlrange="-1 1"/>
+    <motor name="little_pip_motor" joint="little_pip" gear="100" ctrlrange="-1 1"/>
+    <motor name="little_dip_motor" joint="little_dip" gear="100" ctrlrange="-1 1"/>
+    <!-- 无名指 -->
+    <motor name="ring_mcp_motor" joint="ring_mcp" gear="100" ctrlrange="-1 1"/>
+    <motor name="ring_pip_motor" joint="ring_pip" gear="100" ctrlrange="-1 1"/>
+    <motor name="ring_dip_motor" joint="ring_dip" gear="100" ctrlrange="-1 1"/>
+    <!-- 中指 -->
+    <motor name="middle_mcp_motor" joint="middle_mcp" gear="100" ctrlrange="-1 1"/>
+    <motor name="middle_pip_motor" joint="middle_pip" gear="100" ctrlrange="-1 1"/>
+    <motor name="middle_dip_motor" joint="middle_dip" gear="100" ctrlrange="-1 1"/>
+    <!-- 食指 -->
+    <motor name="ff_mcp_aa_motor" joint="ff_mcp_aa" gear="100" ctrlrange="-1 1"/>
+    <motor name="index_mcp_motor" joint="index_mcp" gear="100" ctrlrange="-1 1"/>
+    <motor name="index_pip_motor" joint="index_pip" gear="100" ctrlrange="-1 1"/>
+    <motor name="index_dip_motor" joint="index_dip" gear="100" ctrlrange="-1 1"/>
+    <!-- 拇指 -->
+    <motor name="thumb_tmc_ps_motor" joint="thumb_tmc_ps" gear="100" ctrlrange="-1 1"/>
+    <motor name="thumb_tmc_aa_motor" joint="thumb_tmc_aa" gear="100" ctrlrange="-1 1"/>
+    <motor name="thumb_tmc_fe_motor" joint="thumb_tmc_fe" gear="100" ctrlrange="-1 1"/>
+    <motor name="thumb_mcp_motor" joint="thumb_mcp" gear="100" ctrlrange="-1 1"/>
+    <motor name="thumb_ip_motor" joint="thumb_ip" gear="100" ctrlrange="-1 1"/>
+  </actuator>
+</mujoco>
+

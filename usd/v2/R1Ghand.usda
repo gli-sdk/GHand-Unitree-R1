@@ -1,0 +1,55 @@
+#usda 1.0
+(
+    defaultPrim = "R1Ghand"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "R1Ghand" (
+    variants = {
+        string Physics = "PhysX"
+        string Robot = "Robot"
+        string Sensor = "Sensors"
+    }
+    prepend variantSets = ["Physics", "Sensor", "Robot"]
+)
+{
+    variantSet "Physics" = {
+        "None" (
+            prepend references = @configuration/R1Ghand_base.usd@
+        ) {
+            over "joints" (
+                active = false
+            )
+            {
+            }
+
+        }
+        "PhysX" (
+            prepend payload = @configuration/R1Ghand_physics.usd@
+        ) {
+
+        }
+    }
+    variantSet "Sensor" = {
+        "None" {
+
+        }
+        "Sensors" (
+            prepend payload = @configuration/R1Ghand_sensor.usd@
+        ) {
+
+        }
+    }
+    variantSet "Robot" = {
+        "None" {
+
+        }
+        "Robot" (
+            prepend payload = @configuration/R1Ghand_robot.usd@
+        ) {
+
+        }
+    }
+}
+
