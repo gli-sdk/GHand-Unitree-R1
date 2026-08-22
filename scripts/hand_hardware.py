@@ -1,0 +1,868 @@
+#!/usr/bin/env python3
+
+
+from __future__ import annotations
+
+import logging
+import math
+import sys
+from pathlib import Path
+from typing import Optional
+
+import pysoem
+
+PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+if str(PACKAGE_ROOT) not in sys.path:
+    sys.path.insert(0, str(PACKAGE_ROOT))
+from config import load_config
+CONFIG = load_config()
+
+logger = logging.getLogger(__name__)
+
+
+_ADAPTIVE_GRASP_SRC = CONFIG.paths.sdk.adaptive_grasp_src
+if str(_ADAPTIVE_GRASP_SRC) not in sys.path:
+    sys.path.insert(0, str(_ADAPTIVE_GRASP_SRC))
+
+GHAND_TPDO_SIZES = CONFIG.hardware.tpdo_sizes
+JOINT_BASE_TO_GHAND_ID: dict[str, int] = CONFIG.hardware.joint_base_to_ghand_id
+GHAND_ID_TO_BASE: dict[int, str] = CONFIG.hardware.ghand_id_to_base
+JOINT_HW_LIMITS_DEG: dict[str, tuple[float, float]] = CONFIG.hardware.hw_limits_deg
+
+
+_ghand_imports: Optional[dict] = None
+
+
+def _get_ghand():
+
+    global _ghand_imports
+    if _ghand_imports is None:
+        from ghand import CtrlMode, JointCommand, ProductType
+        from ghand.ghand import CommType, GHand
+        _ghand_imports = {
+            "GHand": GHand,
+            "JointCommand": JointCommand,
+            "CommType": CommType,
+            "ProductType": ProductType,
+            "CtrlMode": CtrlMode,
+        }
+    return _ghand_imports
+
+
+def has_ghand_sdk() -> bool:
+
+    try:
+        _get_ghand()
+        return True
+    except ImportError:
+        return False
+
+
+class HandHardwareManager:
+
+
+    def __init__(self, adapter: str = CONFIG.hardware.adapter, slave_offset: int = CONFIG.hardware.slave_offset):
+
+        if not has_ghand_sdk():
+            raise ImportError(
+                "GHand SDK not available.  Install ghand package or set PYTHONPATH."
+            )
+
+        self._adapter = adapter
+        self._slave_offset = slave_offset
+        self._hands: dict[str, object] = {"left": None, "right": None}
+        self._enabled: dict[str, bool] = {"left": False, "right": False}
+        self._tactile_open: dict[str, bool] = {"left": False, "right": False}
+        self._ag_graspers: dict[str, object] = {}
+        self._ka_threads: dict[str, object] = {}
+        self._ka_stop: dict[str, object] = {}
+        self._joint_feedback: dict[str, dict[int, float]] = {}
+        self._sub_ids: dict[str, object] = {}
+        self._detected_hand_indices: Optional[list[int]] = None
+
+
+    @property
+    def adapter(self) -> str:
+        return self._adapter
+
+    def is_connected(self, side: str) -> bool:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return False
+        try:
+            return hand.is_connected()
+        except Exception:
+            return False
+
+
+    @staticmethod
+    def scan_bus(adapter: str) -> dict:
+
+        result: dict = {
+            "ok": False, "slaves": [], "hand_indices": [],
+            "suggested_offset": 0, "error": None,
+        }
+        master = pysoem.Master()
+        master.in_op = False
+        master.do_check_state = False
+        try:
+            master.open(adapter)
+            if master.config_init() <= 0:
+                result["error"] = "no slaves found"
+                return result
+            master.config_map()
+            slaves: list[dict] = []
+            hand_indices: list[int] = []
+            for i, s in enumerate(master.slaves):
+                try:
+                    in_sz = len(s.input)
+                except Exception:
+                    in_sz = 0
+                try:
+                    out_sz = len(s.output)
+                except Exception:
+                    out_sz = 0
+                slaves.append({
+                    "index": i,
+                    "name": getattr(s, "name", "") or "",
+                    "man": int(getattr(s, "man", 0) or 0),
+                    "product": int(getattr(s, "id", 0) or 0),
+                    "input_size": in_sz,
+                    "output_size": out_sz,
+                })
+                if in_sz in GHAND_TPDO_SIZES:
+                    hand_indices.append(i)
+            result["slaves"] = slaves
+            result["hand_indices"] = hand_indices
+            result["suggested_offset"] = hand_indices[0] if hand_indices else 0
+            result["ok"] = True
+            return result
+        except Exception as exc:
+            result["error"] = str(exc)
+            return result
+        finally:
+            try:
+                master.close()
+            except Exception:
+                pass
+
+    def _auto_detect_hand_indices(self) -> Optional[list[int]]:
+
+        try:
+            scan = self.scan_bus(self._adapter)
+        except Exception as exc:
+            logger.warning("[HW] 从站自动检测异常: %s", exc)
+            return None
+        if not scan.get("ok"):
+            logger.warning("[HW] 从站扫描失败: %s（将用 slave_offset=%d 固定索引）",
+                           scan.get("error"), self._slave_offset)
+            return None
+        indices = scan.get("hand_indices") or []
+        if not indices:
+            logger.warning(
+                "[HW] 总线上未发现 GHand5 手（input 应为 %s 字节）。"
+                "检查网卡、供电、分支器接线。",
+                "/".join(map(str, GHAND_TPDO_SIZES)),
+            )
+            return None
+        names = " ".join(
+            (f"[{s['index']}]{s['name'] or '?'}" for s in scan["slaves"])
+        )
+        logger.info("[HW] 从站扫描: %s → 手=%s (suggested_offset=%d)",
+                    names, indices, scan.get("suggested_offset"))
+        return indices
+
+    def _resolve_slave_index(self, side: str, shared_master) -> Optional[int]:
+
+        fallback = (1 if side == "left" else 2) + self._slave_offset - 1
+
+
+        if shared_master is None and self._detected_hand_indices is None:
+            self._detected_hand_indices = self._auto_detect_hand_indices()
+
+        indices = self._detected_hand_indices
+        if indices:
+            pos = 0 if side == "left" else 1
+            if pos < len(indices):
+                return indices[pos]
+            if len(indices) == 1:
+                logger.error(
+                    "[%s] 总线上只检测到 1 只手 (从站 %s)，无法确定另一只手。"
+                    "若只接单只，请只用对应侧。",
+                    side, indices[0],
+                )
+                return None
+        return fallback
+
+
+    def connect(self, side: str) -> bool:
+
+        if side not in ("left", "right"):
+            raise ValueError("side must be 'left' or 'right'")
+
+        if self._hands[side] is not None and self.is_connected(side):
+            logger.info("[%s] Already connected", side)
+            return True
+
+        other_side = "right" if side == "left" else "left"
+        other = self._hands.get(other_side)
+
+        api = _get_ghand()
+
+
+        shared_master = None
+        if other is not None:
+            try:
+                if other.is_connected():
+                    shared_master = other._comm._client._master
+            except Exception:
+                pass
+
+
+        slave_index = self._resolve_slave_index(side, shared_master)
+        if slave_index is None:
+            logger.error(
+                "[%s] 无法确定从站索引：总线上未找到 GHand5 手。"
+                "检查网卡选择、供电、分支器接线。", side)
+            return False
+
+        if shared_master is not None:
+
+
+            try:
+                hand = api["GHand"](
+                    product_type=api["ProductType"].G5,
+                    comm_type=api["CommType"].ETHERCAT,
+                )
+                client = hand._comm._client
+
+
+                if slave_index >= len(shared_master.slaves):
+                    logger.error(
+                        "[%s] Slave %d out of range (bus has %d slaves). "
+                        "Try slave_offset=%d?",
+                        side, slave_index, len(shared_master.slaves),
+                        self._slave_offset,
+                    )
+                    return False
+
+                target_slave = shared_master.slaves[slave_index]
+
+
+                if len(target_slave.input) not in GHAND_TPDO_SIZES:
+                    logger.error(
+                        "[%s] 从站 %d 不是 GHand5 手 (input=%d 字节，应为 %s)。"
+                        "分支器/集线器会占用一个从站索引，请检查接线或分支偏移。",
+                        side, slave_index, len(target_slave.input),
+                        "/".join(map(str, GHAND_TPDO_SIZES)),
+                    )
+                    return False
+
+
+                client._master = shared_master
+                client._connected = True
+                client._slave = target_slave
+                client._slave.is_lost = False
+
+
+                client._process_data_valid = True
+
+
+                hand._opened = True
+
+
+                import threading as _threading
+                ka_stop = _threading.Event()
+                self._ka_stop[side] = ka_stop
+
+                def _ka_loop(c=client, stop=ka_stop):
+                    import time as _time
+                    while not stop.is_set():
+                        c._last_valid_process_data_time = _time.monotonic()
+                        _time.sleep(0.05)
+
+                ka_thread = _threading.Thread(
+                    target=_ka_loop, daemon=True,
+                    name=f"ghand-keepalive-{side}",
+                )
+                ka_thread.start()
+                self._ka_threads[side] = ka_thread
+
+                self._hands[side] = hand
+                self._enabled[side] = True
+                try:
+                    hand.fault_clearance()
+                except Exception:
+                    pass
+                logger.info("[%s] Connected (slave %d on %s, shared master)",
+                            side, slave_index, self._adapter)
+                self._start_feedback_sub(side)
+                return True
+
+            except Exception as exc:
+                logger.error("[%s] Connection failed: %s", side, exc)
+                return False
+
+
+        try:
+            hand = api["GHand"](
+                product_type=api["ProductType"].G5,
+                comm_type=api["CommType"].ETHERCAT,
+            )
+            client = hand._comm._client
+            client.slave_index = slave_index
+
+            if not hand.open(self._adapter):
+                logger.error("[%s] open() failed", side)
+                return False
+
+
+            if client.input_size not in GHAND_TPDO_SIZES:
+                logger.error(
+                    "[%s] 从站 %d 不是 GHand5 手 (input=%d 字节，应为 %s)。"
+                    "若手接在分支器上，检查分支偏移/自动识别结果。",
+                    side, getattr(client, "slave_index", slave_index),
+                    client.input_size,
+                    "/".join(map(str, GHAND_TPDO_SIZES)),
+                )
+                try:
+                    hand.close()
+                except Exception:
+                    pass
+                return False
+
+            self._hands[side] = hand
+            self._enabled[side] = True
+            try:
+                hand.fault_clearance()
+            except Exception:
+                pass
+            logger.info("[%s] Connected (slave %d on %s)",
+                        side, slave_index, self._adapter)
+            self._start_feedback_sub(side)
+            return True
+
+        except Exception as exc:
+            logger.error("[%s] Connection failed: %s", side, exc)
+            return False
+
+    def disconnect(self, side: str) -> None:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return
+
+        other_side = "right" if side == "left" else "left"
+        other = self._hands.get(other_side)
+
+
+        sharing = False
+        try:
+            if other is not None and other.is_connected():
+                if (hand._comm._client._master is not None and
+                        hand._comm._client._master is other._comm._client._master):
+                    sharing = True
+        except Exception:
+            pass
+
+        try:
+
+            ka_stop = self._ka_stop.pop(side, None)
+            if ka_stop is not None:
+                ka_stop.set()
+            self._ka_threads.pop(side, None)
+
+
+            sub_id = self._sub_ids.pop(side, None)
+            if sub_id is not None:
+                try:
+                    hand.unsubscribe(sub_id)
+                except Exception:
+                    pass
+            self._joint_feedback.pop(side, None)
+
+            if sharing:
+
+                client = hand._comm._client
+                client._slave = None
+                client._connected = False
+                client._process_data_valid = False
+                logger.info("[%s] Disconnected (shared master)", side)
+            else:
+
+                hand.close()
+                logger.info("[%s] Disconnected", side)
+        except Exception as exc:
+            logger.warning("[%s] Error during disconnect: %s", side, exc)
+        finally:
+            self._hands[side] = None
+            self._enabled[side] = False
+            self._tactile_open[side] = False
+
+    def close_all(self) -> None:
+
+        for side in ("right", "left"):
+            if self._hands.get(side) is not None:
+                self.disconnect(side)
+
+
+    @staticmethod
+    def rad_to_joint_commands(
+        side: str,
+        targets_rad: dict[str, float],
+        speed: int = 100,
+        torque: int = 100,
+    ) -> list:
+
+        api = _get_ghand()
+        JointCommand = api["JointCommand"]
+
+        joints = []
+        for base_name, joint_id in JOINT_BASE_TO_GHAND_ID.items():
+            rad = targets_rad.get(base_name)
+            if rad is None:
+                continue
+            deg = math.degrees(rad)
+
+            limits = JOINT_HW_LIMITS_DEG.get(base_name)
+            if limits:
+                deg = max(limits[0], min(limits[1], deg))
+            joints.append(JointCommand(id=joint_id, angle=deg, speed=speed, torque=torque))
+        return joints
+
+    def send_joint_targets(
+        self,
+        side: str,
+        targets_rad: dict[str, float],
+        speed: int = 100,
+        torque: int = 100,
+    ) -> bool:
+
+        hand = self._hands.get(side)
+        if hand is None or not self._enabled.get(side, False):
+            return False
+
+        joints = self.rad_to_joint_commands(side, targets_rad, speed=speed, torque=torque)
+        if not joints:
+            return False
+
+        try:
+            result = hand.move_joints(joints)
+            return result
+        except RuntimeError as exc:
+            logger.error("[%s] move_joints failed: %s", side, exc)
+            self._enabled[side] = False
+            return False
+
+    def send_joint_torque(self, side: str, targets_torque: dict[str, int]) -> bool:
+
+        hand = self._hands.get(side)
+        if hand is None or not self._enabled.get(side, False):
+            return False
+
+        api = _get_ghand()
+        JointCommand = api["JointCommand"]
+        CtrlMode = api["CtrlMode"]
+
+        cmds = []
+        for base_name, tq in targets_torque.items():
+            joint_id = JOINT_BASE_TO_GHAND_ID.get(base_name)
+            if joint_id is None:
+                continue
+            cmds.append(JointCommand(id=joint_id, angle=0.0, speed=0, torque=int(tq)))
+        if not cmds:
+            return False
+
+        try:
+            return hand.move_joints(cmds, mode=CtrlMode.TORQUE)
+        except RuntimeError as exc:
+            logger.error("[%s] move_joints(torque) failed: %s", side, exc)
+            self._enabled[side] = False
+            return False
+
+    def stop(self, side: str) -> bool:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return False
+        try:
+            return hand.stop()
+        except Exception as exc:
+            logger.error("[%s] stop failed: %s", side, exc)
+            return False
+
+
+    def tactile_open(self, side: str) -> bool:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            logger.warning("[%s] Not connected — cannot open tactile", side)
+            return False
+        try:
+            ok = hand.tactile_open()
+            if ok:
+                self._tactile_open[side] = True
+                logger.info("[%s] Tactile sensors opened", side)
+            return ok
+        except Exception as exc:
+            logger.error("[%s] tactile_open failed: %s", side, exc)
+            return False
+
+    def tactile_close(self, side: str) -> None:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return
+        try:
+            hand.tactile_close()
+        except Exception as exc:
+            logger.warning("[%s] tactile_close error: %s", side, exc)
+        self._tactile_open[side] = False
+
+    def get_tactile_data(self, side: str) -> dict | None:
+
+        hand = self._hands.get(side)
+        if hand is None or not self._tactile_open.get(side, False):
+            return None
+        try:
+            return hand.get_tactile_data()
+        except Exception as exc:
+            logger.warning("[%s] get_tactile_data failed: %s", side, exc)
+            return None
+
+
+    def get_device_info(self, side: str) -> dict[str, str]:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return {"error": "not connected"}
+        try:
+            return {
+                "name": hand.get_device_name(),
+                "firmware": hand.get_firmware_version(),
+                "hardware": hand.get_hardware_version(),
+                "serial": str(hand.get_serial_number()),
+                "hand_type": hand.get_hand_type().name,
+            }
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    def get_joints(self, side: str) -> list | None:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return None
+        try:
+            return hand.get_joints()
+        except Exception as exc:
+            logger.warning("[%s] get_joints failed: %s", side, exc)
+            return None
+
+
+    def _make_feedback_cb(self, side: str):
+
+        def _on_data(data) -> None:
+            cache: dict[int, float] = {}
+            for jd in getattr(data, "joints", ()) or ():
+                cache[jd.id] = math.radians(jd.angle)
+            if cache:
+                self._joint_feedback[side] = cache
+        return _on_data
+
+    def _start_feedback_sub(self, side: str) -> None:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return
+        try:
+            self._sub_ids[side] = hand.subscribe(self._make_feedback_cb(side))
+            logger.info("[%s] Joint feedback subscription active", side)
+        except Exception as exc:
+            logger.warning("[%s] subscribe failed: %s", side, exc)
+
+    def get_joint_angles_rad(self, side: str) -> dict[str, float] | None:
+
+        cache = self._joint_feedback.get(side)
+        if not cache:
+            return None
+        return {
+            base: cache[jid]
+            for jid, base in GHAND_ID_TO_BASE.items()
+            if jid in cache
+        }
+
+    def get_joint_angles_deg(self, side: str) -> dict[str, float] | None:
+
+        joints = self.get_joints(side)
+        if not joints:
+            return None
+        out: dict[str, float] = {}
+        for jd in joints:
+            base = GHAND_ID_TO_BASE.get(int(jd.id))
+            if base is not None:
+                out[base] = float(jd.angle)
+        return out
+
+
+    def adaptive_grasp(
+        self,
+        side: str,
+        object_name: str = "cyclinder_piece",
+        hold_time_s: float = 60.0,
+        *,
+        keep_holding: bool = False,
+        skip_thumb: bool = False,
+        thumb_pose: dict[str, float] | None = None,
+        pre_grasp_overrides: dict[str, float] | None = None,
+    ) -> dict:
+
+        hand = self._hands.get(side)
+        if hand is None:
+            return {"ok": False, "state": "error", "error": "hand not connected"}
+
+        try:
+
+            ag_src = str(_ADAPTIVE_GRASP_SRC)
+            if ag_src not in sys.path:
+                sys.path.insert(0, ag_src)
+            from adaptive_grasp import AdaptiveGrasper
+            from adaptive_grasp.demo_config import build_demo_runtime_config
+        except ImportError as exc:
+            return {"ok": False, "state": "error",
+                    "error": f"adaptive_grasp module not found: {exc}"}
+
+
+        if not self._tactile_open.get(side, False):
+            if not self.tactile_open(side):
+                return {"ok": False, "state": "error",
+                        "error": "failed to open tactile sensors"}
+
+        try:
+            runtime = build_demo_runtime_config(
+                grasp_object=object_name,
+                hold_time_s=hold_time_s,
+                enable_visualization=False,
+            )
+            config = runtime.adaptive_config
+            config.empty_grasp_angle_threshold = math.radians(50)
+            from ghand import TactileSensorId as _TID
+            if skip_thumb:
+                config.active_fingers.discard(_TID.THUMB)
+
+                from ghand import JointId as _JId2
+                for jid in (_JId2.THUMB_MCP, _JId2.THUMB_TMC_FE,
+                            _JId2.THUMB_TMC_AA, _JId2.THUMB_TMC_PS):
+                    config.pre_grasp_pose.pop(jid, None)
+            if thumb_pose is not None:
+                from ghand import JointId as _JId
+                _thumb_map = {
+                    "thumb_mcp": _JId.THUMB_MCP,
+                    "thumb_tmc_fe": _JId.THUMB_TMC_FE,
+                    "thumb_tmc_aa": _JId.THUMB_TMC_AA,
+                    "thumb_tmc_ps": _JId.THUMB_TMC_PS,
+                }
+                for base, jid in _thumb_map.items():
+                    if base in thumb_pose:
+                        config.pre_grasp_pose[jid] = float(thumb_pose[base])
+                        logger.info("[%s] 拇指预抓取覆盖 %s → %.3f rad (%.1f°)",
+                                    side, base, thumb_pose[base],
+                                    math.degrees(thumb_pose[base]))
+            if pre_grasp_overrides is not None:
+                from ghand import JointId as _JId
+                _pg_map = {
+                    "index_pip": _JId.FF_PIP, "index_mcp": _JId.FF_MCP,
+                    "middle_pip": _JId.MF_PIP, "middle_mcp": _JId.MF_MCP,
+                    "ring_pip": _JId.RF_PIP, "ring_mcp": _JId.RF_MCP,
+                    "little_pip": _JId.LF_PIP, "little_mcp": _JId.LF_MCP,
+                    "thumb_mcp": _JId.THUMB_MCP, "thumb_tmc_fe": _JId.THUMB_TMC_FE,
+                    "thumb_tmc_aa": _JId.THUMB_TMC_AA, "thumb_tmc_ps": _JId.THUMB_TMC_PS,
+                    "ff_mcp_aa": _JId.FF_MCP_AA,
+                }
+                for base, jid in _pg_map.items():
+                    if base in pre_grasp_overrides:
+                        config.pre_grasp_pose[jid] = float(pre_grasp_overrides[base])
+                logger.info("[%s] pre_grasp_overrides 已应用 (%d joints)",
+                            side, len(pre_grasp_overrides))
+            if keep_holding:
+
+
+                config.drop_detect_force_per_finger_n = 0.0
+            grasper = AdaptiveGrasper(hand=hand, config=config)
+
+            logger.info("[%s] Starting adaptive grasp: object=%s hold=%.1fs",
+                        side, object_name, hold_time_s)
+            ok = grasper.grasp_core()
+            final_state = grasper.get_state().value if grasper.get_state() else "unknown"
+
+
+            fb = grasper._sensor.joint_feedback
+            td = grasper._sensor.tactile_data
+            cs = grasper._runtime.last_contact_snapshot
+            print(f"\n[ADAPTIVE] {side} result: ok={ok} state={final_state}")
+            if cs:
+                print(f"[ADAPTIVE] contact: reason={cs.reason} fz={cs.total_fz:.2f}N torque={cs.torque}")
+            if fb:
+                print(f"[ADAPTIVE] joints: " + " ".join(f"{j.id}:{j.angle:.0f}°" for j in fb))
+            if td:
+                from ghand import TactileSensorId as _TD
+                touch_flags = grasper._sensor.active_finger_touch_flag()
+                parts = []
+                for t in _TD:
+                    info = td.get(t)
+                    fz = sum(abs(x) for x in info.resultant_force) if (info and info.resultant_force) else 0.0
+                    flag = "✓" if touch_flags.get(t) else "✗"
+                    parts.append(f"{t.name}={fz:.1f}N{flag}")
+                print(f"[ADAPTIVE] tactile: " + " ".join(parts))
+
+
+            EMPTY_FZ_THRESHOLD = 0.2
+            if ok and cs and cs.total_fz < EMPTY_FZ_THRESHOLD:
+                logger.warning("[%s] ⚠ 空抓! 力=%.2fN < %.1fN → 释放", side, cs.total_fz, EMPTY_FZ_THRESHOLD)
+                try:
+                    grasper._hold_runner.stop()
+                except Exception:
+                    pass
+                try:
+                    grasper.emergency_release(wait_s=0.5)
+                except Exception:
+                    pass
+                ok = False
+                final_state = "empty_grasp"
+                print(f"[ADAPTIVE] {side} ⚠ 空抓释放!")
+
+            if ok:
+                if keep_holding:
+
+
+                    self._ag_graspers[side] = grasper
+                    logger.info("[%s] 持续自适应保持中 (grasper 已存储)", side)
+                else:
+
+                    try:
+                        grasper._hold_runner.stop()
+                        grasper._stop_sensor_subscription()
+                        snapshot = grasper.last_contact_snapshot
+                        if snapshot is not None and snapshot.joint_angles:
+                            hold = {}
+                            for jid, rad in snapshot.joint_angles.items():
+                                from ghand import JointId as _JId
+                                if not isinstance(jid, _JId):
+                                    jid = _JId(int(jid))
+                                base = jid.name.lower()
+                                limits = JOINT_HW_LIMITS_DEG.get(base)
+                                if limits:
+                                    rad = max(math.radians(limits[0]),
+                                          min(math.radians(limits[1]), rad))
+                                hold[base] = rad
+                            self.send_joint_targets(side, hold, speed=50, torque=80)
+                            logger.info("[%s] hold已停，手已锁定 (%d joints)",
+                                        side, len(hold))
+                    except Exception as exc:
+                        logger.warning("[%s] 手锁定失败: %s", side, exc)
+
+            return {"ok": ok, "state": final_state, "error": None}
+        except Exception as exc:
+            logger.error("[%s] Adaptive grasp error: %s", side, exc)
+            return {"ok": False, "state": "error", "error": str(exc)}
+
+    def stop_adaptive_hold(self, side: str) -> bool:
+
+        grasper = self._ag_graspers.pop(side, None)
+        if grasper is None:
+            logger.warning("[%s] stop_adaptive_hold: no active grasper", side)
+            return False
+
+        try:
+            grasper._hold_runner.stop()
+            grasper._stop_sensor_subscription()
+            snapshot = grasper.last_contact_snapshot
+            if snapshot is not None and snapshot.joint_angles:
+                hold = {}
+                for jid, rad in snapshot.joint_angles.items():
+                    from ghand import JointId as _JId
+                    if not isinstance(jid, _JId):
+                        jid = _JId(int(jid))
+                    base = jid.name.lower()
+                    limits = JOINT_HW_LIMITS_DEG.get(base)
+                    if limits:
+                        rad = max(math.radians(limits[0]),
+                              min(math.radians(limits[1]), rad))
+                    hold[base] = rad
+                self.send_joint_targets(side, hold, speed=50, torque=80)
+                logger.info("[%s] 自适应保持已停止，手已锁定 (%d joints)",
+                            side, len(hold))
+            return True
+        except Exception as exc:
+            logger.warning("[%s] stop_adaptive_hold 失败: %s", side, exc)
+            return False
+
+    def adaptive_grasp_async(
+        self,
+        side: str,
+        object_name: str = "cyclinder_piece",
+        hold_time_s: float = 60.0,
+        on_done=None,
+    ):
+
+        import threading
+
+        def _run():
+            result = self.adaptive_grasp(side, object_name, hold_time_s)
+            if on_done:
+                on_done(result)
+
+        t = threading.Thread(target=_run, daemon=True,
+                            name=f"adaptive-grasp-{side}")
+        t.start()
+        return t
+
+    def get_raw_hand(self, side: str) -> object | None:
+
+        return self._hands.get(side)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+
+    if not has_ghand_sdk():
+        print("GHand SDK not available.  Set PYTHONPATH and try again.")
+        raise SystemExit(1)
+
+    mgr = HandHardwareManager(adapter=CONFIG.hardware.adapter)
+
+
+    print("Connecting left hand...")
+    ok = mgr.connect("left")
+    if not ok:
+        print("Left hand connection failed")
+        raise SystemExit(1)
+
+    info = mgr.get_device_info("left")
+    print(f"  Device: {info}")
+
+
+    print("Sending open-hand command...")
+    open_pose = {k: 0.0 for k in JOINT_BASE_TO_GHAND_ID}
+    open_pose["thumb_tmc_aa"] = math.radians(20.0)
+    mgr.send_joint_targets("left", open_pose)
+
+    import time
+    print("Holding 2 seconds...")
+    time.sleep(2.0)
+
+
+    print("Sending partial-close command...")
+    grasp_pose = dict(open_pose)
+    for k in JOINT_BASE_TO_GHAND_ID:
+        if k in ("thumb_tmc_aa", "thumb_tmc_ps", "ff_mcp_aa"):
+            continue
+        grasp_pose[k] = math.radians(40.0)
+    mgr.send_joint_targets("left", grasp_pose)
+
+    time.sleep(2.0)
+
+
+    mgr.close_all()
+    print("Done.")
+

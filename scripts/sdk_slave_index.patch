@@ -1,0 +1,225 @@
+diff --git a/src/ghand/comm/ethercat_client.py b/src/ghand/comm/ethercat_client.py
+index b36f9cb..78d3173 100644
+--- a/src/ghand/comm/ethercat_client.py
++++ b/src/ghand/comm/ethercat_client.py
+@@ -54,8 +54,18 @@ class EthercatClient:
+             return str(expected_size)
+         return ", ".join(str(size) for size in expected_size)
+ 
+-    def __init__(self):
+-        """Initialize a new EthercatClient instance."""
++    def __init__(self, slave_index: int = 0, shared_master=None):
++        """Initialize a new EthercatClient instance.
++
++        Args:
++            slave_index: Index of the EtherCAT slave to control on the bus.
++                Default 0 (first slave). Use 1 for a second hand on the same bus.
++            shared_master: Optional existing ``pysoem.Master`` to reuse.
++                When provided, this client skips adapter open/close and lock
++                acquisition, sharing the bus with the primary client.
++        """
++        self._slave_index = slave_index
++        self._shared_master = shared_master
+         self._master = self._create_master()
+         self._actual_wkc = 0
+         self._pd_thread_stop_event = threading.Event()
+@@ -71,7 +81,9 @@ class EthercatClient:
+         self._lock_file_path = None
+ 
+     def _create_master(self):
+-        """Create a fresh SOEM master with SDK-owned runtime flags."""
++        """Create or reuse a SOEM master with SDK-owned runtime flags."""
++        if self._shared_master is not None:
++            return self._shared_master
+         master = pysoem.Master()
+         master.in_op = False
+         master.do_check_state = False
+@@ -207,6 +219,23 @@ class EthercatClient:
+         self._stop_threads()
+ 
+         with self._data_lock:
++            if self._shared_master is not None:
++                # Shared master — do NOT close the master or release the lock.
++                # Only reset our local state.
++                if switch_to_init:
++                    try:
++                        if self._slave:
++                            self._slave.state = pysoem.INIT_STATE
++                            self._slave.write_state()
++                            time.sleep(0.01)
++                    except Exception as e:
++                        logger.warning("Failed to switch slave to INIT state: %s", e)
++                self._slave = None
++                self._connected = False
++                self._actual_wkc = 0
++                self._connection_lost = False
++                return
++
+             if switch_to_init:
+                 try:
+                     if self._slave:
+@@ -374,6 +403,24 @@ class EthercatClient:
+         if self._connected:
+             return True
+ 
++        # ── Shared-master path: reuse existing bus, just select our slave ──
++        if self._shared_master is not None:
++            if len(self._master.slaves) <= self._slave_index:
++                logger.error(
++                    "Slave index %d out of range (found %d slaves on shared bus)",
++                    self._slave_index, len(self._master.slaves),
++                )
++                return False
++            self._slave = self._master.slaves[self._slave_index]
++            self._slave.is_lost = False
++            self._connected = True
++            logger.info(
++                "Using shared master — selected slave %d/%d",
++                self._slave_index, len(self._master.slaves),
++            )
++            return True
++
++        # ── Primary path: open adapter, acquire lock, config_init ──
+         if not self._acquire_lock(id):
+             logger.error("Failed to connect: adapter %s is already locked by another process", id)
+             return False
+@@ -384,8 +431,17 @@ class EthercatClient:
+             if not self._master.config_init() > 0:
+                 self._cleanup_connection(switch_to_init=False)
+                 return False
++
++            if len(self._master.slaves) <= self._slave_index:
++                logger.error(
++                    "Slave index %d out of range (found %d slaves)",
++                    self._slave_index, len(self._master.slaves),
++                )
++                self._cleanup_connection(switch_to_init=False)
++                return False
++
+             self._connected = True
+-            self._slave = self._master.slaves[0]
++            self._slave = self._master.slaves[self._slave_index]
+             self._slave.is_lost = False
+             self._master.read_state()
+             return True
+@@ -412,12 +468,36 @@ class EthercatClient:
+             logger.error("Not connected or no slave configured")
+             return False
+ 
++        # ── Shared-master path: master already in OP, just verify our slave ──
++        if self._shared_master is not None:
++            if not self._matches_expected_size(len(self._slave.input), expected_input_size):
++                logger.error(
++                    "Expected input size(s): %s, actual input size: %s",
++                    self._format_expected_size(expected_input_size),
++                    len(self._slave.input),
++                )
++                return False
++            if not self._matches_expected_size(len(self._slave.output), expected_output_size):
++                logger.error(
++                    "Expected output size(s): %s, actual output size: %s",
++                    self._format_expected_size(expected_output_size),
++                    len(self._slave.output),
++                )
++                return False
++            if self._slave.state != pysoem.OP_STATE:
++                logger.warning(
++                    "Shared-master slave %d not in OP state (state=%s)",
++                    self._slave_index, self._slave.state,
++                )
++            return True
++
++        # ── Primary path: full state transition to OP ──
+         if self._master.state != pysoem.INIT_STATE:
+             self._master.state = pysoem.INIT_STATE
+ 
+         try:
+-            if len(self._master.slaves) > 0:
+-                slave = self._master.slaves[0]
++            if len(self._master.slaves) > self._slave_index:
++                slave = self._master.slaves[self._slave_index]
+ 
+                 if slave.state != pysoem.INIT_STATE:
+                     slave.state = pysoem.INIT_STATE
+diff --git a/src/ghand/comm/ethercat_comm.py b/src/ghand/comm/ethercat_comm.py
+index d031a98..ae8e817 100644
+--- a/src/ghand/comm/ethercat_comm.py
++++ b/src/ghand/comm/ethercat_comm.py
+@@ -55,8 +55,9 @@ class EthercatComm(IComm):
+     _CONNECT_RETRY_DELAY_SEC = 0.5
+     _COMPAT_THUMB_TACTILE_COUNT = 28
+ 
+-    def __init__(self, config: ProductConfig):
+-        self._client = EthercatClient()
++    def __init__(self, config: ProductConfig, slave_index: int = 0,
++                 shared_master=None):
++        self._client = EthercatClient(slave_index=slave_index, shared_master=shared_master)
+         self._sub_manager = SubscriptionManager(self._client)
+         self.update_config(config)
+ 
+diff --git a/src/ghand/ghand.py b/src/ghand/ghand.py
+index 9ce0e3b..e7104d0 100644
+--- a/src/ghand/ghand.py
++++ b/src/ghand/ghand.py
+@@ -23,7 +23,7 @@ from .comm.canfd_comm import CanfdComm
+ from .comm.ethercat_comm import EthercatComm
+ from .comm.ethercat_protocol import Tpdo
+ from .comm.rs485_comm import Rs485Comm
+-from collision_sdk import CollisionSDK
++from collision_sdk import CollisionClient
+ import numpy as np
+ from collision_sdk import CollisionCheckResult
+ from ._converter import joints_to_nparray
+@@ -52,16 +52,24 @@ class GHand:
+     """High-level API for the GHand dexterous hand."""
+ 
+     def __init__(
+-        self, product_type: ProductType, comm_type: CommType
++        self, product_type: ProductType, comm_type: CommType,
++        slave_index: int = 0, shared_master=None,
+     ):
+         """Initialize the GHand instance.
+ 
+         Args:
+             product_type: Product model (e.g. ``ProductType.G5``).
+             comm_type: Communication protocol (e.g. ``CommType.CANFD``).
++            slave_index: EtherCAT slave index on the bus (default 0).
++                Use 1 for a second hand sharing the same adapter.
++            shared_master: Optional existing ``pysoem.Master`` to reuse.
++                When provided, this hand skips adapter open/lock and shares
++                the bus with an already-connected hand.
+         """
+         self._product_type = product_type
+         self._comm_type = comm_type
++        self._slave_index = slave_index
++        self._shared_master = shared_master
+         self._product_config = load_product_config(product_type)
+         self._joint_limits = self._product_config.joint_limits.copy()
+         self._passive_joints = set(self._product_config.valid_joints) - set(
+@@ -91,7 +99,11 @@ class GHand:
+     def _create_comm(self, comm_type: CommType):
+         """Instantiate the appropriate IComm implementation."""
+         if comm_type == CommType.ETHERCAT:
+-            return EthercatComm(self._product_config)
++            return EthercatComm(
++                self._product_config,
++                slave_index=self._slave_index,
++                shared_master=self._shared_master,
++            )
+         elif comm_type == CommType.CANFD:
+             return CanfdComm(self._product_config)
+         elif comm_type == CommType.RS485:
+@@ -655,11 +667,11 @@ class GHand:
+         self._safety_margin = margin
+         logger.info("Collision safety margin set to %s (%.1f mm)", margin, margin * 2)
+ 
+-    def _ensure_collision_checker(self) -> CollisionSDK:
++    def _ensure_collision_checker(self) -> CollisionClient:
+         """Lazy initialization of the collision checker."""
+ 
+         if self._collision_checker is None:
+-            self._collision_checker = CollisionSDK()
++            self._collision_checker = CollisionClient()
+         return self._collision_checker
+ 
+     def check_collision(self, joints: list[JointCommand]) -> CollisionCheckResult:
