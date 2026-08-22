@@ -190,7 +190,7 @@ PICO 4 头显遥操需要将 PICO 机器人服务安装于 `/opt/apps/roboticsse
 
 ### 4.6 随仓库提供的资源出处
 
-`urdf/r1_a5.urdf`（含网格）复制自宇树 `xr_teleoperate` 项目，供两个 IK 脚本使用；`scripts/r1_arm_json_bridge.cpp` 复制自 `unitree_sdk2/example/r1/high_level`。两者随仓库提供以保证自包含，版权归原作者所有。
+`urdf/r1_a5.urdf`（含网格）复制自宇树官方 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate) 项目，供两个 IK 脚本使用；`scripts/r1_arm_json_bridge.cpp` 复制自 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)（`example/r1/high_level`）。二者均为宇树官方与遥操、实机控制相关的附加开源仓库（本地副本自官方仓库克隆并做了少量修改）。随仓库提供以保证自包含，版权归原作者所有。
 
 ## 5. 快速开始
 

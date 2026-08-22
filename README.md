@@ -190,7 +190,7 @@ Data-glove teleop runs through the `ghand-io` gateway, a large external dependen
 
 ### 4.6 Vendored Asset Attribution
 
-`urdf/r1_a5.urdf` (with its meshes) is copied from Unitree's `xr_teleoperate` project and is used by both IK scripts; `scripts/r1_arm_json_bridge.cpp` is copied from `unitree_sdk2/example/r1/high_level`. Both are vendored so the repo is self-contained; all rights remain with the original authors.
+`urdf/r1_a5.urdf` (with its meshes) is copied from Unitree's official [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate) project and is used by both IK scripts; `scripts/r1_arm_json_bridge.cpp` is copied from [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2) (`example/r1/high_level`). Both are additional official Unitree repositories for teleoperation and real-robot control; the local copies were cloned from the official repos with small modifications. The copies in this repo are vendored so the project is self-contained; all rights remain with the original authors.
 
 ## 5. Quick Start
 
