@@ -190,10 +190,10 @@ Data-glove teleop runs through the `ghand-io` gateway, a large external dependen
 
 ### 4.6 Vendored Asset Attribution
 
-The following files are vendored from Unitree's official open-source repositories (local copies cloned from the official repos with small modifications) so this repo stays self-contained:
+The following files are vendored from Unitree's official open-source repositories so this repo stays self-contained:
 
-- `urdf/r1_a5.urdf` (with its meshes) comes from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate), Unitree's official XR/VR teleoperation project. It is used by both IK scripts.
-- `scripts/r1_arm_json_bridge.cpp` comes from [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2) (`example/r1/high_level`), Unitree's official SDK for real-robot motion control.
+- `urdf/r1_a5.urdf` (with its 14 meshes in `urdf/meshes/`) is copied as-is from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate), Unitree's official XR/VR teleoperation project. You do **not** need to clone xr_teleoperate — the model is already bundled here. Both IK scripts load it through `ik_urdf` in `config/paths.yaml` to compute R1 A5 arm kinematics for teleop: `r1_a5_ik.py` (Pinocchio) and `r1_a5_ik_official.py` (CasADi). Only clone the official repo if you want to modify the robot model or read the original project.
+- `scripts/r1_arm_json_bridge.cpp` comes from [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2) (`example/r1/high_level`), Unitree's official SDK for real-robot motion control — this one you do clone and build (§4.2).
 
 All rights remain with the original authors.
 

@@ -190,10 +190,10 @@ PICO 4 头显遥操需要将 PICO 机器人服务安装于 `/opt/apps/roboticsse
 
 ### 4.6 随仓库提供的资源出处
 
-以下文件复制自宇树官方开源仓库（本地副本自官方仓库克隆并做了少量修改），随仓库提供以保证自包含：
+以下文件复制自宇树官方开源仓库，随仓库提供以保证自包含：
 
-- `urdf/r1_a5.urdf`（含网格）来自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)——宇树官方的 XR/VR 遥操作项目，供两个 IK 脚本使用；
-- `scripts/r1_arm_json_bridge.cpp` 来自 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)（`example/r1/high_level`）——宇树官方实机运动控制 SDK。
+- `urdf/r1_a5.urdf`（连同 `urdf/meshes/` 下其引用的 14 个网格）原样复制自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)——宇树官方的 XR/VR 遥操作项目。**无需克隆 xr_teleoperate**：模型已随仓库内置。两个 IK 脚本通过 `config/paths.yaml` 中的 `ik_urdf` 加载它来计算 R1 A5 手臂运动学，供遥操使用：`r1_a5_ik.py`（Pinocchio）与 `r1_a5_ik_official.py`（CasADi）。仅当需要修改机器人模型或查阅原始工程时才需访问官方仓库。
+- `scripts/r1_arm_json_bridge.cpp` 来自 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)（`example/r1/high_level`）——宇树官方实机运动控制 SDK（该 SDK 需要克隆并编译，见 §4.2）。
 
 版权归原作者所有。
 
