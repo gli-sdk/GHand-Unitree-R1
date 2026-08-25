@@ -55,6 +55,7 @@ R1Ghand/
 │   ├── sdk_slave_index.patch   # GHand-Python-SDK 补丁（双手支持）
 │   ├── r1_a5_ik.py             # Pinocchio 阻尼最小二乘 IK（pickle 缓存）
 │   ├── r1_a5_ik_official.py    # CasADi + IPOPT IK
+│   ├── r1_a5_ik_xr.py          # 随仓库提供的官方 R1_A5_ArmIK（GUI 求解器）
 │   ├── teach_drag.py           # 经 SHM active=2 示教拖动（零力模式）
 │   ├── glove_state_bridge.py   # 手套网关 ROS2 话题 → /tmp/r1_glove_state.json
 │   ├── run_glove.sh            # 可选手套网关 + 桥启动脚本
@@ -193,6 +194,7 @@ PICO 4 头显遥操需要将 PICO 机器人服务安装于 `/opt/apps/roboticsse
 以下文件复制自宇树官方开源仓库，随仓库提供以保证自包含：
 
 - `urdf/r1_a5.urdf`（连同 `urdf/meshes/` 下其引用的 14 个网格）原样复制自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)——宇树官方的 XR/VR 遥操作项目。**无需克隆 xr_teleoperate**：模型已随仓库内置。两个 IK 脚本通过 `config/paths.yaml` 中的 `ik_urdf` 加载它来计算 R1 A5 手臂运动学，供遥操使用：`r1_a5_ik.py`（Pinocchio）与 `r1_a5_ik_official.py`（CasADi）。仅当需要修改机器人模型或查阅原始工程时才需访问官方仓库。
+- `scripts/r1_a5_ik_xr.py` 改编自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate) 的 `teleop/robot_control/robot_arm_ik.py`——官方 `R1_A5_ArmIK` 双臂解算器（CasADi + IPOPT、URDF 关节限位、加权滑动平均滤波）。上游的 `pinocchio.casadi` 符号正运动学已替换为等价纯 CasADi 实现（与 Pinocchio 对比验证误差 1e-15），以适配 ROS Humble 的 Pinocchio 构建。实机 GUI 的 PICO 遥操即使用该求解器。
 - `scripts/r1_arm_json_bridge.cpp` 来自 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)（`example/r1/high_level`）——宇树官方实机运动控制 SDK（该 SDK 需要克隆并编译，见 §4.2）。
 
 版权归原作者所有。
@@ -251,7 +253,7 @@ GUI 通过 EtherCAT 网卡（默认 `eno1`）连接双手、通过共享内存�
 
 - `run_r1ghand.py --mode gui` 运行 240 Hz 物理循环（Isaac Sim 5.1.0 / Isaac Lab 2.3.2），全部关节采用位置 PID 驱动。刚度/阻尼、摩擦、DIP 耦合（0.67）、桌面与抓取参数均在 `config/physics.yaml`。
 - 控制交互采用文件 IPC：`tmp/r1ghand_control.json`（输入）与 `tmp/r1ghand_state.json`（输出），原子写入（`.tmp` + `os.replace`）。`pico_sim_teleop.py` 读取 `/tmp/r1_pico_state.json` 并写控制文件，同时支持录制回放。
-- IK：`r1_a5_ik.py` 为 Pinocchio 阻尼最小二乘求解器（首次运行缓存至 `scripts/r1_a5_ik_cache.pkl`）；`r1_a5_ik_official.py` 使用 CasADi + IPOPT（缓存至 `scripts/r1_a5_ik_casadi_cache.pkl*`）。两者均使用 `urdf/r1_a5.urdf`，自测需先 `source /opt/ros/humble/setup.bash`。
+- IK：`r1_a5_ik.py` 为 Pinocchio 阻尼最小二乘求解器（首次运行缓存至 `scripts/r1_a5_ik_cache.pkl`）；`r1_a5_ik_official.py` 使用 CasADi + IPOPT（缓存至 `scripts/r1_a5_ik_casadi_cache.pkl*`）；`r1_a5_ik_xr.py` 为随仓库提供的官方 `R1_A5_ArmIK` 双臂解算器（缓存至 `scripts/r1_a5_ik_xr_cache.pkl`），实机 GUI 的 PICO 遥操即使用它。前两个 IK 脚本保留给仿真/录制。三者均使用 `urdf/r1_a5.urdf`，自测需先 `source /opt/ros/humble/setup.bash`。
 - 资源重新生成：`build_r1ghand_urdf.py` 生成 `urdf/R1Ghand.urdf`（手部挂载变换为脚本顶部的常量：左手 xyz=(0,0,0) rpy=(0,1.5708,0)，右手 xyz=(0,0,0) rpy=(0,-1.5708,3.14159)）；`convert_to_usd.py` 将 URDF 转为 USD；`build_r1ghand_mjcf.py` 生成 `mjcf/R1Ghand.xml`；`diagnose_usd.py` 检查 USD 场景。随仓库发布的场景资源为 `usd/v2/R1Ghand.usda`。
 - 录制：实机录制（`test_pico_ik_send.py` 输出的 `out.json`）经 `convert_recording_to_sim.py` 转换为仿真回放文件存入 `recordings/sim/`。`recordings/` 已 gitignore。
 

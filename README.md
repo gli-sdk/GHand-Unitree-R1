@@ -55,6 +55,7 @@ R1Ghand/
 │   ├── sdk_slave_index.patch   # Patch for GHand-Python-SDK (dual-hand support)
 │   ├── r1_a5_ik.py             # Pinocchio damped least-squares IK (pickle cache)
 │   ├── r1_a5_ik_official.py    # CasADi + IPOPT IK
+│   ├── r1_a5_ik_xr.py          # vendored Unitree R1_A5_ArmIK (GUI solver)
 │   ├── teach_drag.py           # Drag-teaching via SHM active=2 (limp mode)
 │   ├── glove_state_bridge.py   # Glove gateway ROS2 topics → /tmp/r1_glove_state.json
 │   ├── run_glove.sh            # Optional glove gateway + bridge launcher
@@ -193,6 +194,7 @@ Data-glove teleop runs through the `ghand-io` gateway, a large external dependen
 The following files are vendored from Unitree's official open-source repositories so this repo stays self-contained:
 
 - `urdf/r1_a5.urdf` (with its 14 meshes in `urdf/meshes/`) is copied as-is from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate), Unitree's official XR/VR teleoperation project. You do **not** need to clone xr_teleoperate — the model is already bundled here. Both IK scripts load it through `ik_urdf` in `config/paths.yaml` to compute R1 A5 arm kinematics for teleop: `r1_a5_ik.py` (Pinocchio) and `r1_a5_ik_official.py` (CasADi). Only clone the official repo if you want to modify the robot model or read the original project.
+- `scripts/r1_a5_ik_xr.py` is adapted from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)'s `teleop/robot_control/robot_arm_ik.py` — the official `R1_A5_ArmIK` dual-arm solver (CasADi + IPOPT, URDF joint bounds, weighted moving-average filtering). The upstream `pinocchio.casadi` symbolic FK is replaced with an equivalent pure-CasADi FK (verified to 1e-15 against Pinocchio) to fit the ROS Humble Pinocchio build. The real-robot GUI uses this solver for PICO teleop.
 - `scripts/r1_arm_json_bridge.cpp` comes from [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2) (`example/r1/high_level`), Unitree's official SDK for real-robot motion control — this one you do clone and build (§4.2).
 
 All rights remain with the original authors.
@@ -251,7 +253,7 @@ The GUI connects to the EtherCAT adapter (default `eno1`) for the hands and to t
 
 - `run_r1ghand.py --mode gui` runs a 240 Hz physics loop (Isaac Sim 5.1.0 / Isaac Lab 2.3.2) with position-PID actuation for all joints. Stiffness/damping, friction, DIP coupling (0.67) and table/grasp parameters are all in `config/physics.yaml`.
 - Control exchange is file-based IPC: `tmp/r1ghand_control.json` (in) and `tmp/r1ghand_state.json` (out), written atomically (`.tmp` + `os.replace`). `pico_sim_teleop.py` reads `/tmp/r1_pico_state.json` and writes the control file; it also replays recordings.
-- IK: `r1_a5_ik.py` is a Pinocchio damped least-squares solver (caches to `scripts/r1_a5_ik_cache.pkl` on first run); `r1_a5_ik_official.py` uses CasADi + IPOPT (caches to `scripts/r1_a5_ik_casadi_cache.pkl*`). Both use `urdf/r1_a5.urdf` and need `source /opt/ros/humble/setup.bash` for their self-tests.
+- IK: `r1_a5_ik.py` is a Pinocchio damped least-squares solver (caches to `scripts/r1_a5_ik_cache.pkl` on first run); `r1_a5_ik_official.py` uses CasADi + IPOPT (caches to `scripts/r1_a5_ik_casadi_cache.pkl*`); `r1_a5_ik_xr.py` is the vendored official `R1_A5_ArmIK` dual-arm solver (caches to `scripts/r1_a5_ik_xr_cache.pkl`) and is the one the real-robot GUI uses for PICO teleop. The older two IK scripts are kept for simulation/recording. All three use `urdf/r1_a5.urdf` and need `source /opt/ros/humble/setup.bash` for their self-tests.
 - Regenerating assets: `build_r1ghand_urdf.py` builds `urdf/R1Ghand.urdf` (hand mount transforms are constants at the top of the script: left xyz=(0,0,0) rpy=(0,1.5708,0), right xyz=(0,0,0) rpy=(0,-1.5708,3.14159)); `convert_to_usd.py` converts the URDF into USD; `build_r1ghand_mjcf.py` builds `mjcf/R1Ghand.xml`; `diagnose_usd.py` checks the USD scene. `usd/v2/R1Ghand.usda` is the shipped scene asset.
 - Recordings: real-teleop recordings (`out.json` from `test_pico_ik_send.py`) are converted to sim replay files with `convert_recording_to_sim.py` into `recordings/sim/`. `recordings/` is gitignored.
 
