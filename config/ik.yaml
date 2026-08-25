@@ -11,6 +11,7 @@ soft_limit_weight: 10.0
 
 pos_gain: 1.0
 rot_gain: 0.5
+shoulder_yaw_clip: 0.75
 deadzone_pos_m: 0.015
 deadzone_rot_rad: 0.05
 

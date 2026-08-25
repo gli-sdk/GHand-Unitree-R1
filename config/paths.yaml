@@ -9,6 +9,7 @@ package:
   recordings_sim: recordings/sim
   ik_cache: scripts/r1_a5_ik_cache.pkl
   ik_casadi_cache: scripts/r1_a5_ik_casadi_cache.pkl
+  ik_xr_cache: scripts/r1_a5_ik_xr_cache.pkl
   run_glove_sh: scripts/run_glove.sh
   run_pico_dual_bridge_sh: scripts/run_pico_dual_bridge.sh
 

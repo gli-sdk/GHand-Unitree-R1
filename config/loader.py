@@ -19,6 +19,7 @@ class PackagePaths:
     recordings_sim: Path
     ik_cache: Path
     ik_casadi_cache: Path
+    ik_xr_cache: Path
     run_glove_sh: Path
     run_pico_dual_bridge_sh: Path
 
@@ -185,6 +186,7 @@ class IkConfig:
     soft_limit_weight: float
     pos_gain: float
     rot_gain: float
+    shoulder_yaw_clip: float
     deadzone_pos_m: float
     deadzone_rot_rad: float
     human_arm_length: float
@@ -276,6 +278,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 recordings_sim=_resolve(package_root, package["recordings_sim"]),
                 ik_cache=_resolve(package_root, package["ik_cache"]),
                 ik_casadi_cache=_resolve(package_root, package["ik_casadi_cache"]),
+                ik_xr_cache=_resolve(package_root, package["ik_xr_cache"]),
                 run_glove_sh=_resolve(package_root, package["run_glove_sh"]),
                 run_pico_dual_bridge_sh=_resolve(
                     package_root, package["run_pico_dual_bridge_sh"]
@@ -399,6 +402,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
             soft_limit_weight=float(ik["soft_limit_weight"]),
             pos_gain=float(ik["pos_gain"]),
             rot_gain=float(ik["rot_gain"]),
+            shoulder_yaw_clip=float(ik["shoulder_yaw_clip"]),
             deadzone_pos_m=float(ik["deadzone_pos_m"]),
             deadzone_rot_rad=float(ik["deadzone_rot_rad"]),
             human_arm_length=float(ik["human_arm_length"]),
