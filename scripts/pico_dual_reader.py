@@ -24,6 +24,7 @@ GRIP_PRESS_THRESHOLD = CONFIG.teleop.pico.grip_press_threshold
 GRIP_RELEASE_THRESHOLD = CONFIG.teleop.pico.grip_release_threshold
 TRACKING_TIMEOUT_SECONDS = CONFIG.teleop.pico.tracking_timeout
 PRINT_INTERVAL_SECONDS = CONFIG.teleop.pico.print_interval
+BOTH_ARM_DELAY = CONFIG.teleop.pico.both_arm_delay
 
 
 def decode_json(value):
@@ -312,6 +313,7 @@ def main() -> int:
     right_toggle = GripToggle()
     last_valid_time = 0.0
     last_print_time = 0.0
+    arm_both_at = None
     running = True
 
 
@@ -333,10 +335,26 @@ def main() -> int:
                     print("[pico_dual] right controller HOLD", flush=True)
                 left_toggle.reset()
                 right_toggle.reset()
+                arm_both_at = None
+                ack_cmd()
+
+            if read_cmd() == "arm_both":
+                arm_both_at = time.monotonic()
+                print(f"[pico_dual] both controllers arming — ACTIVE in {BOTH_ARM_DELAY:.0f}s ...",
+                      flush=True)
                 ack_cmd()
 
             ready, _, _ = select.select([sys.stdin], [], [], 0.05)
             now = time.monotonic()
+
+            if arm_both_at is not None and (now - arm_both_at) >= BOTH_ARM_DELAY:
+                if not left_toggle.enabled:
+                    left_toggle.enabled = True
+                    print("[pico_dual] left controller ACTIVE", flush=True)
+                if not right_toggle.enabled:
+                    right_toggle.enabled = True
+                    print("[pico_dual] right controller ACTIVE", flush=True)
+                arm_both_at = None
 
             if ready:
                 raw_line = sys.stdin.readline()
@@ -404,6 +422,7 @@ def main() -> int:
                 write_state(args.output, timeout_state)
                 left_toggle.reset()
                 right_toggle.reset()
+                arm_both_at = None
                 last_valid_time = 0.0
                 print("[pico_dual] Tracking timeout — holding position", flush=True)
 

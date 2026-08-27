@@ -198,10 +198,20 @@ class R1_A5_ArmIK:
         )
         self.regularization_cost = casadi.sumsqr(self.var_q)
         self.smooth_cost = casadi.sumsqr(self.var_q - self.var_q_last)
+        bend_min = float(CONFIG.ik.elbow_bend_min)
+        self.elbow_bend_cost = casadi.sumsqr(
+            casadi.fmax(0.0, bend_min - self.var_q[3])
+        ) + casadi.sumsqr(
+            casadi.fmax(0.0, bend_min - self.var_q[8])
+        )
 
+        lb = np.array(self.reduced_robot.model.lowerPositionLimit)
+        for name in ("left_elbow_joint", "right_elbow_joint"):
+            idx = self.reduced_robot.model.idx_qs[self.reduced_robot.model.getJointId(name)]
+            lb[idx] = max(lb[idx], float(CONFIG.ik.elbow_lower_limit))
         self.opti.subject_to(
             self.opti.bounded(
-                self.reduced_robot.model.lowerPositionLimit,
+                lb,
                 self.var_q,
                 self.reduced_robot.model.upperPositionLimit,
             )
@@ -211,6 +221,7 @@ class R1_A5_ArmIK:
             + 0.5 * self.rotation_cost
             + 0.02 * self.regularization_cost
             + 0.1 * self.smooth_cost
+            + float(CONFIG.ik.elbow_bend_weight) * self.elbow_bend_cost
         )
 
         opts = {
@@ -351,7 +362,7 @@ class PicoR1DualArmIK:
         self.deadzone_pos_m: float = CONFIG.ik.deadzone_pos_m
         self.deadzone_rot_rad: float = CONFIG.ik.deadzone_rot_rad
 
-        self._rot_pitch_yaw_keep: float = 0.0
+        self._rot_pitch_yaw_keep: float = CONFIG.ik.rot_pitch_yaw_keep
 
         self._human_arm_length: float = CONFIG.ik.human_arm_length
         self._robot_arm_length: float = CONFIG.ik.robot_arm_length
@@ -426,6 +437,9 @@ class PicoR1DualArmIK:
         clip = float(CONFIG.ik.shoulder_yaw_clip)
         sol_q[2] = float(np.clip(sol_q[2], -clip, clip))
         sol_q[7] = float(np.clip(sol_q[7], -clip, clip))
+        elbow_min = float(CONFIG.ik.elbow_lower_limit)
+        sol_q[3] = max(sol_q[3], elbow_min)
+        sol_q[8] = max(sol_q[8], elbow_min)
 
         result["left"] = sol_q[:5].tolist()
         result["right"] = sol_q[5:10].tolist()

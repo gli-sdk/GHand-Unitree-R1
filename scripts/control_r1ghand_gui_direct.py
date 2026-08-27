@@ -9,6 +9,8 @@ import math
 import mmap
 import os
 import select
+import shlex
+import shutil
 import signal
 import socket
 import struct
@@ -44,10 +46,19 @@ try:
         JOINT_BASE_TO_GHAND_ID,
         JOINT_HW_LIMITS_DEG,
         has_ghand_sdk as _has_ghand_sdk,
+        _diag as _ghand_diag,
     )
     HAS_GHAND_SDK = _has_ghand_sdk()
 except ImportError:
     HAS_GHAND_SDK = False
+
+
+def _diag(msg: str) -> None:
+    """Append a diagnostic line to ghand_diag.log (no-op if SDK missing)."""
+    if HAS_GHAND_SDK:
+        _ghand_diag(msg)
+
+PICO_BOTH_ARM_DELAY = CONFIG.teleop.pico.both_arm_delay
 
 CONTROL_FILE = CONFIG.paths.runtime.control_file
 STATE_FILE = CONFIG.paths.runtime.state_file
@@ -59,6 +70,9 @@ PICO_STATE_FILE = CONFIG.paths.pico.state_file
 GLOVE_STATE_FILE = CONFIG.paths.glove.state_file
 HW_CONFIG_FILE = CONFIG.paths.package.hw_config
 RECORDINGS_DIR = CONFIG.paths.package.recordings_real
+VIDEO_CONFIG_FILE = PACKAGE_ROOT / "config" / "r1ghand_video.json"
+VIDEO_STREAM_LABELS = {"img": "img全景", "left": "左目", "right": "右目",
+                       "depth": "深度图"}
 
 
 def _list_ethernet_ifaces() -> list[tuple[str, bool]]:
@@ -129,6 +143,33 @@ def _save_hw_config(adapter: str, slave_offset: int) -> None:
         print(f"[HW] save hw config failed: {e}")
 
 
+def _load_video_config() -> dict:
+
+    cfg = {
+        "ports": {"img": 5001, "left": 5002, "right": 5003, "depth": 5000},
+    }
+    try:
+        if not VIDEO_CONFIG_FILE.is_file():
+            VIDEO_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            VIDEO_CONFIG_FILE.write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            return cfg
+        data = json.loads(VIDEO_CONFIG_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            ports = data.get("ports")
+            if isinstance(ports, dict):
+                for key in ("img", "left", "right", "depth"):
+                    try:
+                        cfg["ports"][key] = int(ports.get(key, cfg["ports"][key]))
+                    except (TypeError, ValueError):
+                        pass
+    except Exception as e:
+        print(f"[VIDEO] load video config failed: {e}")
+    return cfg
+
+
 GLOVE_TYPE_OFF = "关闭"
 GLOVE_TYPE_IO = "IO 手套 (ghand-io)"
 GLOVE_TYPE_MANUS = "Manus 手套"
@@ -197,6 +238,15 @@ def _request_pico_hold_both() -> None:
     try:
         Path("/tmp/r1_pico_cmd.json").write_text(
             json.dumps({"action": "hold_both"}), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _request_pico_arm_both() -> None:
+
+    try:
+        Path("/tmp/r1_pico_cmd.json").write_text(
+            json.dumps({"action": "arm_both"}), encoding="utf-8")
     except Exception:
         pass
 
@@ -593,6 +643,7 @@ class R1GHandDirectGUI:
         self._pico_enabled = False
         self._pico_stopping = False
         self._pico_paused = False
+        self._pico_both_mode = False
         self._pico_original_q: list[float] | None = list(_FIXED_HOME_Q[:10])
         self._pico_original_waist_yaw: float = 0.0
         self._pico_waist_yaw: float = 0.0
@@ -642,6 +693,7 @@ class R1GHandDirectGUI:
         self._glove_map: dict[str, str | None] = {"left": "left", "right": "right"}
         self._glove_bridge_seen = False
         self._glove_suppress_left = False
+        self._glove_suppress_right = False
         self._lbtn_x_prev = False
         self._lbtn_y_prev = False
         self._left_grasp_after_id: str | None = None
@@ -673,6 +725,14 @@ class R1GHandDirectGUI:
 
 
         self.real_arm_speed = 0.5
+
+
+        self._video_cfg = _load_video_config()
+        self._video_procs: dict[str, subprocess.Popen] = {}
+        self._video_btn: dict[str, ttk.Button] = {}
+        self._video_status_vars: dict[str, tk.StringVar] = {}
+        self._video_status_labels: dict[str, ttk.Label] = {}
+        self._video_poll_id: str | None = None
 
 
         _init_shm()
@@ -707,6 +767,8 @@ class R1GHandDirectGUI:
                 pass
 
         self._stop_glove_pipeline()
+
+        self._stop_all_video()
 
         if self._hw_mgr:
             self._hw_mgr.close_all()
@@ -1036,17 +1098,15 @@ class R1GHandDirectGUI:
     }
 
     _LEFT_X_PRESET_DEG: dict[str, float] = {
-        "thumb_mcp": 5, "thumb_tmc_fe": 8, "thumb_tmc_aa": 55, "thumb_tmc_ps": 8,
+        "thumb_mcp": 5, "thumb_tmc_fe": 5, "thumb_tmc_aa": 75, "thumb_tmc_ps": 10,
         "index_pip": 15, "index_mcp": 10, "ff_mcp_aa": 0,
         "middle_pip": 15, "middle_mcp": 10,
-        "ring_pip": 15, "ring_mcp": 10,
-        "little_pip": 15, "little_mcp": 10,
+        "ring_pip": 0, "ring_mcp": 0,
+        "little_pip": 0, "little_mcp": 0,
     }
     _LEFT_X_TORQUE: dict[str, int] = {
         "index_pip": 25, "index_mcp": 15,
         "middle_pip": 25, "middle_mcp": 15,
-        "ring_pip": 25, "ring_mcp": 15,
-        "little_pip": 25, "little_mcp": 15,
     }
     _LEFT_X_WATCH_TIMEOUT_MS: int = 4000
     _LEFT_X_GRIP_HOLD_MS: int = 800
@@ -2679,6 +2739,7 @@ class R1GHandDirectGUI:
 
 
         _request_pico_hold_both()
+        self._pico_both_reset()
 
         target_q = self._pico_original_q if self._pico_original_q is not None else [0.0] * 10
         start_q_state = read_arm_shm_state()
@@ -2717,6 +2778,7 @@ class R1GHandDirectGUI:
 
 
         _request_pico_hold_both()
+        self._pico_both_reset()
 
 
         _flush_shm(mode=1)
@@ -2729,6 +2791,28 @@ class R1GHandDirectGUI:
         self._set_side_led("left", "off")
         self._set_side_led("right", "off")
         print("[PICO] Teleop paused — holding current joints")
+
+    def _pico_both_reset(self):
+
+        self._pico_both_mode = False
+        self.pico_btn_both.config(
+            text=f"🤝 双臂同时解锁 ({PICO_BOTH_ARM_DELAY:.0f}s后生效)")
+        self.pico_both_status_var.set("")
+
+    def _pico_both_toggle(self):
+
+        self._pico_both_mode = not self._pico_both_mode
+        if self._pico_both_mode:
+            _request_pico_arm_both()
+            self.pico_btn_both.config(text="🤝 双臂同时锁定")
+            self.pico_both_status_var.set(
+                f"双臂 {PICO_BOTH_ARM_DELAY:.0f}s 后激活...")
+            print("[PICO] Both-arm arming requested")
+        else:
+            _request_pico_hold_both()
+            self._pico_both_reset()
+            self.pico_both_status_var.set("双臂已锁定")
+            print("[PICO] Both-arm hold requested")
 
 
     def _pico_return_tick(self, target_q: list[float], start_q: list[float], steps: int):
@@ -2894,6 +2978,7 @@ class R1GHandDirectGUI:
                 print("[PICO] IK solver ready.")
 
             pico_state = self._pico_ctrl.read_state()
+
             if pico_state is not None:
 
 
@@ -3131,7 +3216,7 @@ class R1GHandDirectGUI:
 
         if x_pressed != self._lbtn_x_prev or y_pressed != self._lbtn_y_prev:
             print(f"[PICO DEBUG] 左手按键变化 x={x_pressed} y={y_pressed} "
-                  f"hw_mgr={self._hw_mgr is not None} hw_enabled_left={self._hw_enabled.get('left')}")
+                  f"hw_mgr={self._hw_mgr is not None} hw_enabled_right={self._hw_enabled.get('right')}")
 
         if x_pressed and not self._lbtn_x_prev:
             self._left_grasp_start()
@@ -3143,12 +3228,12 @@ class R1GHandDirectGUI:
 
     def _left_grasp_start(self):
 
-        if self._hw_mgr is None or not self._hw_enabled.get("left"):
-            print(f"[PICO] 左手 X 按下，但左手灵巧手未连接 "
-                  f"(hw_mgr={self._hw_mgr is not None}, enabled={self._hw_enabled.get('left')})")
+        if self._hw_mgr is None or not self._hw_enabled.get("right"):
+            print(f"[PICO] 左手 X 按下，但右手灵巧手未连接 "
+                  f"(hw_mgr={self._hw_mgr is not None}, enabled={self._hw_enabled.get('right')})")
             return
-        self._glove_suppress_left = True
-        self._hw_pending["left"] = False
+        self._glove_suppress_right = True
+        self._hw_pending["right"] = False
         if self._left_grasp_after_id is not None:
             self.root.after_cancel(self._left_grasp_after_id)
             self._left_grasp_after_id = None
@@ -3156,7 +3241,7 @@ class R1GHandDirectGUI:
             self.root.after_cancel(self._left_watch_after_id)
             self._left_watch_after_id = None
         ok = self._hw_mgr.send_joint_targets(
-            "left",
+            "right",
             {k: math.radians(v) for k, v in self._LEFT_X_PRESET_DEG.items()},
             speed=60, torque=100,
         )
@@ -3171,27 +3256,27 @@ class R1GHandDirectGUI:
         if self._left_watch_after_id is not None:
             self.root.after_cancel(self._left_watch_after_id)
             self._left_watch_after_id = None
-        if self._hw_mgr is None or not self._hw_enabled.get("left"):
-            print(f"[PICO] 左手 Y 按下，但左手灵巧手未连接 "
-                  f"(hw_mgr={self._hw_mgr is not None}, enabled={self._hw_enabled.get('left')})")
-            self._glove_suppress_left = False
+        if self._hw_mgr is None or not self._hw_enabled.get("right"):
+            print(f"[PICO] 左手 Y 按下，但右手灵巧手未连接 "
+                  f"(hw_mgr={self._hw_mgr is not None}, enabled={self._hw_enabled.get('right')})")
+            self._glove_suppress_right = False
             return
-        self._hw_pending["left"] = False
+        self._hw_pending["right"] = False
         ok = self._hw_mgr.send_joint_targets(
-            "left",
+            "right",
             {k: math.radians(v) for k, v in self._LEFT_X_OPEN_DEG.items()},
             speed=60, torque=100,
         )
-        self._glove_suppress_left = False
+        self._glove_suppress_right = False
         print(f"[PICO] 左手 Y → 张开 (send={ok})")
 
     def _left_grasp_torque(self):
 
         self._left_grasp_after_id = None
-        if self._hw_mgr is None or not self._hw_enabled.get("left"):
+        if self._hw_mgr is None or not self._hw_enabled.get("right"):
             return
-        self._hw_pending["left"] = False
-        ok = self._hw_mgr.send_joint_torque("left", self._LEFT_X_TORQUE)
+        self._hw_pending["right"] = False
+        ok = self._hw_mgr.send_joint_torque("right", self._LEFT_X_TORQUE)
         print(f"[PICO] 左手 X → 力矩抓取 (send={ok})")
 
         self._left_watch_started = time.monotonic()
@@ -3204,19 +3289,19 @@ class R1GHandDirectGUI:
     def _left_watch_limit(self):
 
         self._left_watch_after_id = None
-        if self._hw_mgr is None or not self._hw_enabled.get("left"):
-            self._glove_suppress_left = False
+        if self._hw_mgr is None or not self._hw_enabled.get("right"):
+            self._glove_suppress_right = False
             return
 
         if time.monotonic() - self._left_watch_started > self._LEFT_X_WATCH_TIMEOUT_MS / 1000.0:
             print("[PICO] 左手 X → 抓取检测超时，强制释放")
             self._left_auto_release()
             return
-        angles = self._hw_mgr.get_joint_angles_deg("left")
+        angles = self._hw_mgr.get_joint_angles_deg("right")
         if not angles:
             self._left_watch_after_id = self.root.after(50, self._left_watch_limit)
             return
-        pip_bases = ("index_pip", "middle_pip", "ring_pip", "little_pip")
+        pip_bases = ("index_pip", "middle_pip")
         ratios: list[float] = []
         cur_sum = 0.0
         n = 0
@@ -3230,7 +3315,7 @@ class R1GHandDirectGUI:
             n += 1
 
         if ratios and min(ratios) >= 0.95:
-            print(f"[PICO] 左手 X → 空抓到软限位 (四指 PIP 最慢 {min(ratios):.0%})，"
+            print(f"[PICO] 左手 X → 空抓到软限位 (食指/中指 PIP 最慢 {min(ratios):.0%})，"
                   f"保持 {self._LEFT_X_GRIP_HOLD_MS}ms 后释放")
             self._left_watch_after_id = self.root.after(
                 self._LEFT_X_GRIP_HOLD_MS, self._left_auto_release)
@@ -3599,8 +3684,25 @@ class R1GHandDirectGUI:
                 print(f"[GLOVE] Manus UDP 绑定 {port} 失败: {e}")
         if not socks:
             return
+        # 每侧 UDP 包到达间隔统计（诊断用）：桥以 60Hz 发送，间隔应稳定在
+        # ~16.7ms；抖动大说明该侧手套帧流不规律。
+        gap_ms = {"left": [], "right": []}
+        last_arr = {"left": None, "right": None}
+        last_report = time.monotonic()
         try:
             while not self._manus_udp_stop.is_set():
+                if time.monotonic() - last_report >= 10.0:
+                    for sd in ("left", "right"):
+                        gs = gap_ms[sd]
+                        if gs:
+                            slow = sum(1 for g in gs if g > 50.0)
+                            line = (f"[UDP] {sd}: 包数={len(gs)} "
+                                    f"间隔 min={min(gs):.1f}ms max={max(gs):.1f}ms "
+                                    f"avg={sum(gs) / len(gs):.1f}ms 超50ms={slow}")
+                            print(line, flush=True)
+                            _diag(line)
+                    gap_ms = {"left": [], "right": []}
+                    last_report = time.monotonic()
                 try:
                     readable, _, _ = select.select(list(socks.keys()), [], [], 0.05)
                 except OSError:
@@ -3628,6 +3730,12 @@ class R1GHandDirectGUI:
                     with self._manus_udp_lock:
                         self._manus_joints[side] = joints
                         self._manus_last[side] = time.monotonic()
+                    now = time.monotonic()
+                    if last_arr[side] is not None:
+                        gap_ms[side].append((now - last_arr[side]) * 1000.0)
+                        if len(gap_ms[side]) > 600:
+                            gap_ms[side].pop(0)
+                    last_arr[side] = now
         finally:
             for s in socks:
                 try:
@@ -3795,6 +3903,158 @@ class R1GHandDirectGUI:
         self._glove_proc = None
         self._glove_proc_kind = None
 
+    def _set_video_status(self, key: str, text: str, color: str):
+
+        var = self._video_status_vars.get(key)
+        if var is not None:
+            var.set(text)
+        label = self._video_status_labels.get(key)
+        if label is not None:
+            label.config(foreground=color)
+
+    def _reset_video_ui(self, key: str, status: str, color: str = "gray"):
+
+        btn = self._video_btn.get(key)
+        if btn is not None:
+            port = self._video_cfg["ports"].get(key)
+            btn.config(text=f"▶ {VIDEO_STREAM_LABELS.get(key, key)}({port})")
+        self._set_video_status(key, status, color)
+
+    def _toggle_video_stream(self, key: str):
+
+        if self._video_procs.get(key) is not None:
+            self._stop_video_proc(key)
+            return
+        if shutil.which("gst-launch-1.0") is None:
+            self._set_video_status(key, "gst-launch-1.0 未安装", "red")
+            return
+        port = self._video_cfg["ports"].get(key)
+        if not port:
+            self._set_video_status(key, "端口未配置", "red")
+            return
+        label = VIDEO_STREAM_LABELS.get(key, key)
+        cmd = ["gst-launch-1.0", "udpsrc", f"port={port}", "!",
+               "application/x-rtp,media=video,clock-rate=90000,"
+               "encoding-name=H264,payload=96", "!",
+               "rtph264depay", "!", "avdec_h264", "!", "videoconvert", "!"]
+        if key == "img":
+            cmd += ["videoflip", "method=clockwise", "!"]
+        cmd += ["textoverlay", f"text={label}({port})", "halignment=left",
+                "valignment=bottom", "!",
+                "autovideosink", "sync=false"]
+        print(f"[VIDEO] 启动 {key} 流: port={port}")
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True)
+        except Exception as e:
+            self._set_video_status(key, f"启动失败: {e}", "red")
+            return
+        self._video_procs[key] = proc
+        self._video_btn[key].config(text="■ 关闭")
+        self._set_video_status(key, "运行中", "green")
+        if self._video_poll_id is None:
+            self._video_poll()
+
+    def _stop_video_proc(self, key: str):
+
+        proc = self._video_procs.pop(key, None)
+        if proc is None:
+            return
+        code = proc.poll()
+        try:
+            if code is None:
+                try:
+                    pgid = os.getpgid(proc.pid)
+                    own_group = pgid == proc.pid
+                except ProcessLookupError:
+                    pgid = None
+                    own_group = False
+                if own_group:
+                    os.killpg(pgid, signal.SIGINT)
+                else:
+                    proc.send_signal(signal.SIGINT)
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    if own_group:
+                        os.killpg(pgid, signal.SIGKILL)
+                    else:
+                        proc.kill()
+                    proc.wait(timeout=2)
+        except Exception as e:
+            print(f"[VIDEO] stop {key} error: {e}")
+        code = proc.poll()
+        self._reset_video_ui(key, f"已关闭(码{code})")
+        print(f"[VIDEO] {key} 已停止")
+
+    def _stop_all_video(self):
+
+        if self._video_poll_id is not None:
+            try:
+                self.root.after_cancel(self._video_poll_id)
+            except Exception:
+                pass
+            self._video_poll_id = None
+        for key in list(self._video_procs):
+            self._stop_video_proc(key)
+
+    def _video_poll(self):
+
+        self._video_poll_id = None
+        exited = [(key, proc.poll()) for key, proc in self._video_procs.items()
+                  if proc.poll() is not None]
+        for key, code in exited:
+            if self._video_procs.pop(key, None) is not None:
+                self._reset_video_ui(key, f"已退出(码{code})", "red")
+                print(f"[VIDEO] {key} 已退出 (码{code})")
+        if self._video_procs:
+            self._video_poll_id = self.root.after(1000, self._video_poll)
+
+    def _build_video_ui(self):
+
+        pad = {"padx": 6, "pady": 4}
+        vf = ttk.LabelFrame(self.root, text="📷 R1 头部相机视频流")
+        vf.pack(fill=tk.X, **pad)
+
+        row1 = ttk.Frame(vf)
+        row1.pack(fill=tk.X, padx=4, pady=2)
+        for key in ("img", "left", "right"):
+            port = self._video_cfg["ports"].get(key)
+            label = VIDEO_STREAM_LABELS.get(key, key)
+            btn = ttk.Button(
+                row1, text=f"▶ {label}({port})",
+                command=lambda k=key: self._toggle_video_stream(k))
+            btn.pack(side=tk.LEFT, padx=2)
+            self._video_btn[key] = btn
+            var = tk.StringVar(value="未开启")
+            self._video_status_vars[key] = var
+            status_label = ttk.Label(
+                row1, textvariable=var, foreground="gray", font=("", 9))
+            status_label.pack(side=tk.LEFT, padx=2)
+            self._video_status_labels[key] = status_label
+
+        row2 = ttk.Frame(vf)
+        row2.pack(fill=tk.X, padx=4, pady=2)
+        depth_btn = ttk.Button(row2, text="▶ 深度图(5000)",
+                               command=lambda: self._toggle_video_stream("depth"))
+        depth_btn.pack(side=tk.LEFT, padx=2)
+        self._video_btn["depth"] = depth_btn
+        var = tk.StringVar(value="未开启")
+        self._video_status_vars["depth"] = var
+        status_label = ttk.Label(
+            row2, textvariable=var, foreground="gray", font=("", 9))
+        status_label.pack(side=tk.LEFT, padx=2)
+        self._video_status_labels["depth"] = status_label
+
+        ttk.Label(
+            vf, foreground="gray",
+            text="需手机 APP 打开相机预览页推流（画面冻结=机器人已停推，退出重进预览页即可恢复）；深度图=5000 端口灰度流"
+        ).pack(anchor=tk.W, padx=6, pady=(0, 2))
+
     def _glove_teleop_tick(self):
 
         if not self._glove_enabled:
@@ -3809,6 +4069,8 @@ class R1GHandDirectGUI:
                 if hand_side is None:
                     continue
                 if hand_side == "left" and self._glove_suppress_left:
+                    continue
+                if hand_side == "right" and self._glove_suppress_right:
                     continue
                 if not self._hw_enabled.get(hand_side):
                     continue
@@ -4058,6 +4320,14 @@ class R1GHandDirectGUI:
         self.pico_btn_gohome = ttk.Button(pico_row_home, text="↩ 返回原点",
                                           command=self._go_home)
         self.pico_btn_gohome.pack(side=tk.LEFT, padx=2)
+        self.pico_btn_both = ttk.Button(
+            pico_row_home,
+            text=f"🤝 双臂同时解锁 ({PICO_BOTH_ARM_DELAY:.0f}s后生效)",
+            command=self._pico_both_toggle)
+        self.pico_btn_both.pack(side=tk.LEFT, padx=6)
+        self.pico_both_status_var = tk.StringVar(value="")
+        ttk.Label(pico_row_home, textvariable=self.pico_both_status_var,
+                  foreground="gray", font=("", 9)).pack(side=tk.LEFT, padx=4)
 
 
         pico_row3 = ttk.Frame(pico_f)
@@ -4256,6 +4526,9 @@ class R1GHandDirectGUI:
         self._ag_status_label.pack(side=tk.LEFT, padx=10)
 
 
+        self._build_video_ui()
+
+
         nb = ttk.Notebook(self.root)
         nb.pack(fill=tk.BOTH, expand=True, **pad)
         self.arm_tab = ttk.Frame(nb)
@@ -4289,6 +4562,7 @@ class R1GHandDirectGUI:
             "勾选 [✓] 同步左手/右手 GHand5 后连接灵巧手硬件。\n"
             "  网卡在顶部下拉框选择；双手经 EtherCAT 分支器(从站0)连接时点「扫描」自动识别。\n"
             "自适应抓取: 需开启触觉传感器 (tactile_open), 使用 AdaptiveGrasper 闭环控制。\n"
+            "视频: 需先在手机 APP 开启推流服务并关闭 video_hub；深度图需 sudo unitree_depth_start。\n"
             f"仿真: {CONTROL_FILE}  |  真机: /dev/shm{SHM_CMD_NAME}  |  状态: {STATE_FILE}"
         )).pack(padx=6, pady=4)
 

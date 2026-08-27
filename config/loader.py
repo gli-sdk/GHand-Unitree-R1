@@ -91,6 +91,7 @@ class PicoTeleopConfig:
     grip_release_threshold: float
     tracking_timeout: float
     print_interval: float
+    both_arm_delay: float
 
 
 @dataclass(frozen=True)
@@ -187,6 +188,10 @@ class IkConfig:
     pos_gain: float
     rot_gain: float
     shoulder_yaw_clip: float
+    rot_pitch_yaw_keep: float
+    elbow_lower_limit: float
+    elbow_bend_min: float
+    elbow_bend_weight: float
     deadzone_pos_m: float
     deadzone_rot_rad: float
     human_arm_length: float
@@ -334,6 +339,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 grip_release_threshold=float(teleop_pico["grip_release_threshold"]),
                 tracking_timeout=float(teleop_pico["tracking_timeout"]),
                 print_interval=float(teleop_pico["print_interval"]),
+                both_arm_delay=float(teleop_pico["both_arm_delay"]),
             ),
             glove=GloveTeleopConfig(
                 stale_timeout=float(teleop_glove["stale_timeout"]),
@@ -403,6 +409,10 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
             pos_gain=float(ik["pos_gain"]),
             rot_gain=float(ik["rot_gain"]),
             shoulder_yaw_clip=float(ik["shoulder_yaw_clip"]),
+            rot_pitch_yaw_keep=float(ik["rot_pitch_yaw_keep"]),
+            elbow_lower_limit=float(ik["elbow_lower_limit"]),
+            elbow_bend_min=float(ik["elbow_bend_min"]),
+            elbow_bend_weight=float(ik["elbow_bend_weight"]),
             deadzone_pos_m=float(ik["deadzone_pos_m"]),
             deadzone_rot_rad=float(ik["deadzone_rot_rad"]),
             human_arm_length=float(ik["human_arm_length"]),

@@ -19,6 +19,18 @@ CONFIG = load_config()
 
 logger = logging.getLogger(__name__)
 
+# 诊断日志文件（与控制台无关）：GUI 以用户看不到输出的方式运行时，
+# WKC / 手身份 / UDP 等诊断行都会追加到这里，方便事后直接读文件分析。
+DIAG_LOG = Path(__file__).resolve().parents[1] / "ghand_diag.log"
+
+
+def _diag(msg: str) -> None:
+    try:
+        with open(DIAG_LOG, "a", encoding="utf-8") as fh:
+            fh.write(msg.rstrip("\n") + "\n")
+    except OSError:
+        pass
+
 
 _ADAPTIVE_GRASP_SRC = CONFIG.paths.sdk.adaptive_grasp_src
 if str(_ADAPTIVE_GRASP_SRC) not in sys.path:
@@ -268,6 +280,11 @@ class HandHardwareManager:
 
                 client._process_data_valid = True
 
+                # 发送线程是左手客户端的 proc_thread,它持左手客户端的 _data_lock
+                # 做 send_processdata()(拷贝两只手的缓冲区)。这里把手锁共享过去,
+                # 避免右手 send_data/recv_data 与发送线程并发读写同一缓冲区
+                # (pysoem 发送时会释放 GIL,两把锁互不相关会产生撕裂帧)。
+                client._data_lock = other._comm._client._data_lock
 
                 hand._opened = True
 
@@ -289,12 +306,56 @@ class HandHardwareManager:
                 ka_thread.start()
                 self._ka_threads[side] = ka_thread
 
+                # 监控总线工作计数器：两个从站时健康帧 WKC 应为 2（或含
+                # 输入/输出分帧时为 4）。低于基线说明有从站掉了这一帧——
+                # SDK 只校验 >=1，所以右手链路掉帧会静默通过、只表现为右手卡。
+                def _wkc_loop(c=other._comm._client, stop=ka_stop):
+                    import time as _time
+                    baseline = 0
+                    wkc_hist = {}
+                    samples = 0
+                    last_report = _time.monotonic()
+                    while not stop.is_set():
+                        try:
+                            wkc = getattr(c, "_actual_wkc", 0)
+                        except Exception:
+                            _time.sleep(0.01)
+                            continue
+                        samples += 1
+                        wkc_hist[wkc] = wkc_hist.get(wkc, 0) + 1
+                        if wkc > baseline:
+                            baseline = wkc
+                        if _time.monotonic() - last_report >= 10.0:
+                            if samples:
+                                drops = samples - wkc_hist.get(baseline, 0)
+                                hint = ""
+                                if baseline == 0:
+                                    hint = " (未采到有效 WKC，发送线程可能没在跑)"
+                                line = (
+                                    f"[WKC] {side}: 采样={samples} 基线={baseline} "
+                                    f"掉帧={drops} ({100.0 * drops / samples:.2f}%) "
+                                    f"分布={dict(sorted(wkc_hist.items()))}{hint}"
+                                )
+                                print(line, flush=True)
+                                _diag(line)
+                            samples = 0
+                            wkc_hist = {}
+                            last_report = _time.monotonic()
+                        _time.sleep(0.008)
+
+                wkc_thread = _threading.Thread(
+                    target=_wkc_loop, daemon=True,
+                    name=f"ghand-wkc-{side}",
+                )
+                wkc_thread.start()
+
                 self._hands[side] = hand
                 self._enabled[side] = True
                 try:
                     hand.fault_clearance()
                 except Exception:
                     pass
+                self._log_hand_identity(side, hand)
                 logger.info("[%s] Connected (slave %d on %s, shared master)",
                             side, slave_index, self._adapter)
                 self._start_feedback_sub(side)
@@ -338,6 +399,7 @@ class HandHardwareManager:
                 hand.fault_clearance()
             except Exception:
                 pass
+            self._log_hand_identity(side, hand)
             logger.info("[%s] Connected (slave %d on %s)",
                         side, slave_index, self._adapter)
             self._start_feedback_sub(side)
@@ -547,6 +609,38 @@ class HandHardwareManager:
             }
         except Exception as exc:
             return {"error": str(exc)}
+
+    def _log_hand_identity(self, side: str, hand) -> None:
+        """连接后读取手固件的 SDO 身份信息并记录（控制台 + 诊断文件）。
+
+        SDK 的 run()/config_map() 完全不校验设备名或固件版本，两只手是否
+        一致从这里才第一次可见。hand_type（0x2001: 1=左手固件, 2=右手固件）
+        与安装位置不符时给出明确告警——手装反/固件刷反会导致这只手的校准
+        与关节参数左右颠倒，表现为行为怪异。
+        """
+        try:
+            hand_type_raw = hand.get_hand_type()
+            hand_type = getattr(hand_type_raw, "name", None) or str(hand_type_raw)
+            serial = hand.get_serial_number()
+            name = hand.get_device_name()
+            firmware = hand.get_firmware_version()
+            hardware = hand.get_hardware_version()
+        except Exception as exc:
+            line = f"[IDENT] {side}: 读取失败 ({exc})"
+            logger.warning(line)
+            _diag(line)
+            return
+
+        expected_raw = 1 if side == "left" else 2
+        raw_num = getattr(hand_type_raw, "value", hand_type_raw)
+        warn = ""
+        if isinstance(raw_num, int) and raw_num in (1, 2) and raw_num != expected_raw:
+            warn = (f" !! 告警: 从站固件报告 hand_type={hand_type}，与 {side} 侧"
+                    f"位置不符——可能是手装反、固件刷反或从站索引解析错")
+        line = (f"[IDENT] {side}: name={name!r} firmware={firmware!r} "
+                f"hardware={hardware!r} serial={serial} hand_type={hand_type}{warn}")
+        logger.info(line)
+        _diag(line)
 
     def get_joints(self, side: str) -> list | None:
 
