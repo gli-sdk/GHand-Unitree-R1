@@ -142,6 +142,7 @@ class HandHardwareManager:
                     "product": int(getattr(s, "id", 0) or 0),
                     "input_size": in_sz,
                     "output_size": out_sz,
+                    "state": int(getattr(s, "state", 0) or 0),
                 })
                 if in_sz in GHAND_TPDO_SIZES:
                     hand_indices.append(i)
@@ -172,10 +173,21 @@ class HandHardwareManager:
             return None
         indices = scan.get("hand_indices") or []
         if not indices:
+            states = " ".join(
+                f"[{s['index']}]{s['name'] or '?'}(state={s['state']})"
+                for s in scan.get("slaves", [])
+            )
+            hint = ""
+            if states:
+                hint = (
+                    f" 总线从站: {states}。"
+                    "从站输入为 0 字节说明手卡在 INIT 或分支器报错，"
+                    "请断手部 24V 供电 10 秒后重新上电、重插网线再试。"
+                )
             logger.warning(
                 "[HW] 总线上未发现 GHand5 手（input 应为 %s 字节）。"
-                "检查网卡、供电、分支器接线。",
-                "/".join(map(str, GHAND_TPDO_SIZES)),
+                "检查网卡、供电、分支器接线。%s",
+                "/".join(map(str, GHAND_TPDO_SIZES)), hint,
             )
             return None
         names = " ".join(
@@ -184,6 +196,12 @@ class HandHardwareManager:
         logger.info("[HW] 从站扫描: %s → 手=%s (suggested_offset=%d)",
                     names, indices, scan.get("suggested_offset"))
         return indices
+
+    def set_detected_hand_indices(self, indices: list[int]) -> None:
+
+        # GUI 的「扫描」按钮拿到最新总线结果后回填，避免旧缓存（例如第二只
+        # 手刚上电时没扫到）一直误导侧别判定。
+        self._detected_hand_indices = list(indices)
 
     def _resolve_slave_index(self, side: str, shared_master) -> Optional[int]:
 
@@ -199,12 +217,15 @@ class HandHardwareManager:
             if pos < len(indices):
                 return indices[pos]
             if len(indices) == 1:
-                logger.error(
-                    "[%s] 总线上只检测到 1 只手 (从站 %s)，无法确定另一只手。"
-                    "若只接单只，请只用对应侧。",
-                    side, indices[0],
+                # 总线上只有一只手：按用户勾选的一侧使用它（用户知道自己接的是哪只手）。
+                # 若勾错了侧，连接后的 [IDENT] 身份核对（固件 hand_type 1=左手/2=右手）
+                # 会给出告警，届时取消勾选改勾正确的一侧即可。
+                logger.warning(
+                    "[%s] 总线上只检测到 1 只手 (从站 %s)，按 %s 侧使用它。"
+                    "若接的其实是另一侧，请改勾对应的一侧。",
+                    side, indices[0], side,
                 )
-                return None
+                return indices[0]
         return fallback
 
 
@@ -241,6 +262,15 @@ class HandHardwareManager:
 
         if shared_master is not None:
 
+            other_idx = getattr(other._comm._client, "slave_index", None)
+            if other_idx is not None and slave_index == other_idx:
+                logger.error(
+                    "[%s] 从站 %d 已被 %s 侧占用（总线上只有一只手）。"
+                    "若只接单只手，只勾选对应的一侧。",
+                    side, slave_index, other_side,
+                )
+                return False
+
 
             try:
                 hand = api["GHand"](
@@ -275,6 +305,7 @@ class HandHardwareManager:
                 client._master = shared_master
                 client._connected = True
                 client._slave = target_slave
+                client.slave_index = slave_index
                 client._slave.is_lost = False
 
 
@@ -375,7 +406,11 @@ class HandHardwareManager:
             client.slave_index = slave_index
 
             if not hand.open(self._adapter):
-                logger.error("[%s] open() failed", side)
+                logger.error(
+                    "[%s] open() failed：从站未能进入 SAFEOP（手卡 INIT/分支器报错）。"
+                    "请断手部 24V 供电 10 秒后重新上电、重插网线再试。",
+                    side,
+                )
                 return False
 
 

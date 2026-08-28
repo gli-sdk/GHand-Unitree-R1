@@ -17,3 +17,15 @@ manus:
   udp_ports:
     left: 15000
     right: 15001
+  # GHand Native Viewer（ghand-manus-teleop-cpp 的 OpenGL 查看器）不连硬件，
+  # 只监听 UDP 收 GHND 关节包。默认端口 15000/15001 已被本 GUI 占用
+  # （收 Manus 桥数据），因此 GUI 把数据转发到以下端口，viewer 用 --port 启动。
+  viewer_ports:
+    left: 15002
+    right: 15003
+  viewer_exe: /home/gl/ghand-manus-teleop-cpp/build-linux/viewer/ghand_viewer
+  # viewer 按关节名字精确匹配其内置 kJointNames（LF_MCP/FF_MCP_AA/Thumb_TMC_PS…），
+  # 必须用它自己工程 config 里的 URDF（ghand-assets 的 G5_*.urdf 关节名是
+  # little_mcp/ring_mcp… 的小写风格，匹配不上 → 模型静止）。
+  viewer_urdf_left: /home/gl/ghand-manus-teleop-cpp/build-linux/config/ghand5_left.urdf
+  viewer_urdf_right: /home/gl/ghand-manus-teleop-cpp/build-linux/config/ghand5_right.urdf

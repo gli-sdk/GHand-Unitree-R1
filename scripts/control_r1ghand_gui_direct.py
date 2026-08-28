@@ -73,6 +73,8 @@ RECORDINGS_DIR = CONFIG.paths.package.recordings_real
 VIDEO_CONFIG_FILE = PACKAGE_ROOT / "config" / "r1ghand_video.json"
 VIDEO_STREAM_LABELS = {"img": "img全景", "left": "左目", "right": "右目",
                        "depth": "深度图"}
+HEAD_REF_FILE = (Path(__file__).resolve().parent / "hand_eye_calib"
+                 / "calib" / "head_ref.json")
 
 
 def _list_ethernet_ifaces() -> list[tuple[str, bool]]:
@@ -185,6 +187,16 @@ GLOVE_MIRROR_JOINTS = tuple(CONFIG.assets.glove_mirror_joints)
 
 MANUS_UDP_PORTS = dict(CONFIG.teleop.manus.udp_ports)
 MANUS_ACTIVE_JOINTS = list(CONFIG.assets.manus_active_joints)
+
+# GHand Native Viewer（ghand-manus-teleop-cpp 的 OpenGL 查看器）不连硬件，只监听
+# UDP 收 GHND 关节包；其默认端口 15000/15001 已被本 GUI 占用（收 Manus 桥数据），
+# 因此 GUI 把收到的关节包转发到 15002/15003，viewer 以 --port 对应端口启动。
+MANUS_VIEWER_PORTS = dict(CONFIG.teleop.manus.viewer_ports)
+GHAND_VIEWER_EXE = CONFIG.teleop.manus.viewer_exe
+GHAND_VIEWER_URDFS = {
+    "left": CONFIG.teleop.manus.viewer_urdf_left,
+    "right": CONFIG.teleop.manus.viewer_urdf_right,
+}
 
 
 SHM_CMD_NAME   = CONFIG.hardware.shm.cmd_name
@@ -690,6 +702,13 @@ class R1GHandDirectGUI:
         self._manus_joints: dict[str, dict[str, float]] = {"left": {}, "right": {}}
         self._manus_last: dict[str, float] = {"left": 0.0, "right": 0.0}
 
+        self._viewer_sock: socket.socket | None = None
+        self._viewer_procs: dict[str, subprocess.Popen | None] = {"left": None, "right": None}
+        self._viewer_btn: dict[str, ttk.Button] = {}
+        # 每侧模型窗口每会话最多自动弹一次；转发计数写进 [UDP] 诊断日志
+        self._viewer_launched: dict[str, bool] = {"left": False, "right": False}
+        self._viewer_fwd: dict[str, int] = {"left": 0, "right": 0}
+
         self._glove_map: dict[str, str | None] = {"left": "left", "right": "right"}
         self._glove_bridge_seen = False
         self._glove_suppress_left = False
@@ -740,12 +759,41 @@ class R1GHandDirectGUI:
 
         self._setup_signal_handlers()
 
+
+        # 整页滚动：内容比屏幕高时，靠右侧滚动条 + 滚轮上下翻页
+        self._page_canvas = tk.Canvas(self.root, highlightthickness=0)
+        self._page_scroll = ttk.Scrollbar(self.root, orient="vertical",
+                                          command=self._page_canvas.yview)
+        self._page_canvas.configure(yscrollcommand=self._page_scroll.set)
+        self._page_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self._page_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._page = ttk.Frame(self._page_canvas)
+        self._page_win = self._page_canvas.create_window((0, 0), window=self._page,
+                                                         anchor="nw")
+        self._page.bind("<Configure>", lambda _e: self._page_canvas.configure(
+            scrollregion=self._page_canvas.bbox("all")))
+        self._page_canvas.bind("<Configure>", lambda e: self._page_canvas.itemconfigure(
+            self._page_win, width=e.width))
+        if sys.platform.startswith("win") or sys.platform == "darwin":
+            self._page_canvas.bind_all("<MouseWheel>", self._on_page_mousewheel)
+        else:
+            # Linux X11: 滚轮事件是 Button-4/Button-5
+            self._page_canvas.bind_all("<Button-4>", lambda _e:
+                                       self._page_canvas.yview_scroll(-3, "units"))
+            self._page_canvas.bind_all("<Button-5>", lambda _e:
+                                       self._page_canvas.yview_scroll(3, "units"))
+
         self._build_ui()
         self._sync_from_sim()
         self._poll_sim_feedback()
 
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _on_page_mousewheel(self, event):
+        """Windows/macOS 滚轮滚动整页内容（Linux 走 Button-4/5）。"""
+        self._page_canvas.yview_scroll(int(-event.delta / 120) * 3, "units")
+
 
     def _on_close(self):
 
@@ -767,6 +815,14 @@ class R1GHandDirectGUI:
                 pass
 
         self._stop_glove_pipeline()
+
+        for side, proc in list(self._viewer_procs.items()):
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+        self._viewer_procs = {"left": None, "right": None}
 
         self._stop_all_video()
 
@@ -833,6 +889,82 @@ class R1GHandDirectGUI:
             write_arm_shm(name, val)
 
         self._schedule_hw_publish(name)
+
+    def _set_head_ref_status(self, text: str, color: str):
+        self._head_ref_status_var.set(text)
+        self._head_ref_status_label.config(foreground=color)
+
+    def _head_ref_save(self):
+        """记住当前头部+腰部关节位置为参考位 → hand_eye_calib/calib/head_ref.json。"""
+        st = read_arm_shm_state()
+        if not st or all(v == 0.0 for v in st.values()):
+            self._set_head_ref_status("读不到真机状态（桥未运行？）", "red")
+            print("[HEAD REF] 未保存：读不到真机状态（桥未运行？）。")
+            return
+        p = float(st["head_pitch_joint"])
+        y = float(st["head_yaw_joint"])
+        w = float(st["waist_yaw_joint"])
+        try:
+            HEAD_REF_FILE.parent.mkdir(parents=True, exist_ok=True)
+            HEAD_REF_FILE.write_text(json.dumps(
+                {"head_pitch": p, "head_yaw": y, "waist_yaw": w,
+                 "ts": time.strftime("%Y-%m-%d %H:%M:%S")},
+                ensure_ascii=False, indent=2))
+        except OSError as e:
+            self._set_head_ref_status(f"保存失败: {e}", "red")
+            return
+        self._set_head_ref_status(
+            f"已记住参考位 p={math.degrees(p):+.1f}° y={math.degrees(y):+.1f}° "
+            f"w={math.degrees(w):+.1f}°", "green")
+        print(f"[HEAD REF] 已记住标定参考位 → {HEAD_REF_FILE.name}: "
+              f"p={math.degrees(p):+.1f} y={math.degrees(y):+.1f} w={math.degrees(w):+.1f} deg")
+
+    def _head_ref_go(self):
+        """命令头部+腰部回到参考位（读 head_ref.json，经 shm 下发，需勾选「同步真机 R1」）。"""
+        if not self.arm_sync_enabled:
+            self._set_head_ref_status("请先勾选「同步真机 R1」", "red")
+            print("[HEAD REF] 未下发：请先勾选「同步真机 R1」。")
+            return
+        if not HEAD_REF_FILE.exists():
+            self._set_head_ref_status("还没有参考位，先点「记住当前位为参考位」", "red")
+            print("[HEAD REF] 未下发：参考位文件不存在。")
+            return
+        try:
+            d = json.loads(HEAD_REF_FILE.read_text(encoding="utf-8"))
+            p = float(d["head_pitch"])
+            y = float(d["head_yaw"])
+            w = float(d["waist_yaw"]) if "waist_yaw" in d else None   # 旧文件缺腰部 → 只回头部
+        except (OSError, ValueError, KeyError) as e:
+            self._set_head_ref_status("参考位文件解析失败", "red")
+            print(f"[HEAD REF] 解析失败: {e}")
+            return
+        lp, hp = self.limits["head_pitch_joint"]
+        ly, hy = self.limits["head_yaw_joint"]
+        p = max(lp, min(hp, p))
+        y = max(ly, min(hy, y))
+        joints = [("head_pitch_joint", p), ("head_yaw_joint", y)]
+        if w is not None:
+            lw, hw_lim = self.limits.get("waist_yaw_joint", (-3.14, 3.14))
+            w = max(lw, min(hw_lim, w))
+            joints.append(("waist_yaw_joint", w))
+        for name, v in joints:
+            write_arm_shm(name, v)
+        self._programmatic = True
+        try:
+            for name, v in joints:
+                if name in self.slider_vars:
+                    self.slider_vars[name].set(v)
+                self.targets[name] = v
+                self._slider_base[name] = v
+        finally:
+            self._programmatic = False
+        self._publish_sim_targets()
+        w_txt = f" w={math.degrees(w):+.1f}°" if w is not None else ""
+        self._set_head_ref_status(
+            f"已命令回参考位 p={math.degrees(p):+.1f}° y={math.degrees(y):+.1f}°{w_txt}",
+            "green")
+        print(f"[HEAD REF] 已命令回标定参考位: p={math.degrees(p):+.1f} "
+              f"y={math.degrees(y):+.1f} deg{w_txt}")
 
     def _on_grip_change(self, side: str, value: str):
         if self._programmatic:
@@ -2177,6 +2309,11 @@ class R1GHandDirectGUI:
             return
         slaves = result.get("slaves", [])
         hands = result.get("hand_indices", [])
+        # 用最新总线结果刷新连接用的从站索引缓存：第二只手晚于 GUI 启动才上电
+        # 时，旧缓存会一直认为只有 1 只手，导致勾选两侧时左右互抢。
+        if self._hw_mgr is not None:
+            self._hw_mgr.set_detected_hand_indices(list(hands))
+            print(f"[HW] 已刷新从站索引缓存: {hands or '空'}")
         if not slaves:
             print(f"[HW] 网卡 {adapter} 上未发现 EtherCAT 从站（检查网线/供电/分支器）")
             return
@@ -2184,7 +2321,8 @@ class R1GHandDirectGUI:
             mark = "  ← 手" if s["index"] in hands else ""
             print(f"[HW]   从站[{s['index']}] name={s['name'] or '?'} "
                   f"man=0x{s['man']:x} product=0x{s['product']:x} "
-                  f"input={s['input_size']}B output={s['output_size']}B{mark}")
+                  f"input={s['input_size']}B output={s['output_size']}B "
+                  f"state={s['state']}{mark}")
         if hands:
             offset = result.get("suggested_offset", 0)
             self.hw_slave_offset_var.set(str(offset))
@@ -2195,7 +2333,9 @@ class R1GHandDirectGUI:
                   + ("（手接在分支器后，第一只手之前的从站数）" if offset else ""))
             print("[HW] 连接时会自动按手识别从站，可勾选同步左手/右手。")
         else:
-            print("[HW] 未检测到 GHand5 手 (input 应为 636/708 字节)。检查供电与接线。")
+            print("[HW] 未检测到 GHand5 手 (input 应为 636/708 字节)。"
+                  "手卡在 INIT 或分支器报错时，请断手部 24V 供电 10 秒后重新上电、"
+                  "重插网线再试。")
 
     def _on_hw_hand_toggle(self, side: str):
 
@@ -2219,6 +2359,25 @@ class R1GHandDirectGUI:
 
 
                 other_side = "left" if side == "right" else "right"
+
+                indices = getattr(self._hw_mgr, "_detected_hand_indices", None) or []
+                if self._hw_enabled.get(other_side) and len(indices) == 1:
+                    # 总线上只有一只手：另一侧再勾选只会去抢同一个从站，
+                    # 触发「右手需要做主 → 断开左手 → 自动重连失败」的左右互抢
+                    # 循环。这里直接拒绝、保持已连接的一侧不动，并给出排查步骤。
+                    print(
+                        f"[HW] 总线上只检测到 1 只手（从站 {indices[0]}，已被 "
+                        f"{other_side} 侧使用），无法同时连接两只手。若确认第二只"
+                        f"手已上电：先取消勾选当前侧 → 点「扫描」刷新 → 再同时"
+                        f"勾选两侧；扫描仍只有 1 只手时，检查第二只手的 24V 供电/"
+                        f"网线/分支器口。")
+                    if side == "left":
+                        self.hw_left_var.set(False)
+                    else:
+                        self.hw_right_var.set(False)
+                    label.config(text="关", foreground="gray")
+                    return
+
                 if side == "left" and self._hw_enabled.get("right"):
 
                     pass
@@ -3655,6 +3814,11 @@ class R1GHandDirectGUI:
     def _start_manus_udp(self):
 
         self._manus_udp_stop.clear()
+        try:
+            self._viewer_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        except OSError as e:
+            print(f"[VIEWER] 转发 socket 创建失败: {e}")
+            self._viewer_sock = None
         self._manus_udp_thread = threading.Thread(
             target=self._manus_udp_reader, daemon=True, name="manus-udp-reader")
         self._manus_udp_thread.start()
@@ -3669,6 +3833,12 @@ class R1GHandDirectGUI:
         with self._manus_udp_lock:
             self._manus_joints = {"left": {}, "right": {}}
             self._manus_last = {"left": 0.0, "right": 0.0}
+        if self._viewer_sock is not None:
+            try:
+                self._viewer_sock.close()
+            except OSError:
+                pass
+            self._viewer_sock = None
 
     def _manus_udp_reader(self):
 
@@ -3698,7 +3868,8 @@ class R1GHandDirectGUI:
                             slow = sum(1 for g in gs if g > 50.0)
                             line = (f"[UDP] {sd}: 包数={len(gs)} "
                                     f"间隔 min={min(gs):.1f}ms max={max(gs):.1f}ms "
-                                    f"avg={sum(gs) / len(gs):.1f}ms 超50ms={slow}")
+                                    f"avg={sum(gs) / len(gs):.1f}ms 超50ms={slow} "
+                                    f"转发viewer={self._viewer_fwd[sd]}")
                             print(line, flush=True)
                             _diag(line)
                     gap_ms = {"left": [], "right": []}
@@ -3721,6 +3892,8 @@ class R1GHandDirectGUI:
                             latest = data
                     if latest is None:
                         continue
+                    self._forward_manus_to_viewer(side, latest)
+                    self._maybe_auto_open_viewer(side)
                     vals = struct.unpack_from("<18f", latest, 20)
                     joints = {}
                     for idx, base in MANUS_ACTIVE_JOINTS:
@@ -3742,6 +3915,176 @@ class R1GHandDirectGUI:
                     s.close()
                 except Exception:
                     pass
+
+    def _forward_manus_to_viewer(self, glove_side: str, packet: bytes):
+
+        # 把 Manus 桥的 GHND 关节包转发给 GHand Native Viewer：桥发给 GUI 的
+        # 15000/15001 已被本 GUI 绑定（viewer 绑同样端口会失败导致模型静止），
+        # 因此转发到 15002/15003，viewer 用 --port 对应端口启动。
+        sock = self._viewer_sock
+        if sock is None:
+            return
+        hand_side = self._glove_map.get(glove_side)
+        if hand_side is None:
+            return
+        if not self._glove_enabled:
+            return
+        try:
+            mirror = bool(self.glove_mirror_var.get()) and (glove_side != hand_side)
+        except Exception:
+            mirror = False
+        if mirror:
+            buf = bytearray(packet)
+            for idx, base in MANUS_ACTIVE_JOINTS:
+                if base in GLOVE_MIRROR_JOINTS:
+                    v = struct.unpack_from("<f", buf, 20 + 4 * idx)[0]
+                    struct.pack_into("<f", buf, 20 + 4 * idx, -v)
+            packet = bytes(buf)
+        try:
+            sock.sendto(packet, ("127.0.0.1", MANUS_VIEWER_PORTS[hand_side]))
+            self._viewer_fwd[hand_side] += 1
+        except OSError:
+            pass
+
+    def _maybe_auto_open_viewer(self, glove_side: str):
+
+        # 哪个手套真的有数据包，才自动弹它映射的手的模型窗口；每侧每会话最多
+        # 一次，手动关掉后不自动重开（用按钮可重开）。
+        if not self._glove_enabled:
+            return
+        hand_side = self._glove_map.get(glove_side)
+        if hand_side is None or self._viewer_launched[hand_side]:
+            return
+        self._viewer_launched[hand_side] = True
+        self.root.after(0, self._auto_start_viewer, hand_side)
+
+    def _toggle_hand_viewer(self, side: str):
+
+        side_cn = "左" if side == "left" else "右"
+        proc = self._viewer_procs.get(side)
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            self._viewer_procs[side] = None
+            self._viewer_btn[side].config(text=f"▶ 打开{side_cn}手模型")
+            print(f"[VIEWER] 已关闭{side_cn}手模型")
+            return
+        exe = GHAND_VIEWER_EXE
+        urdf = GHAND_VIEWER_URDFS.get(side)
+        port = MANUS_VIEWER_PORTS.get(side)
+        if not urdf or not port:
+            print(f"[VIEWER] 配置缺少 {side} 侧的端口/URDF")
+            return
+        if not os.path.isfile(exe):
+            print(f"[VIEWER] 找不到 ghand_viewer: {exe}（检查 teleop.yaml viewer_exe）")
+            return
+        if not os.path.isfile(urdf):
+            print(f"[VIEWER] 找不到 URDF: {urdf}")
+            return
+        # 端口被占说明已有一个 viewer 在收该端口（可能是另一个 GUI 或手动开的），
+        # 不再开第二个窗口——否则新窗口绑不上端口，模型静止还造成困惑。
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            print(f"[VIEWER] 端口 {port} 已被占用（已有 viewer 在收数据），"
+                  f"未重复打开{side_cn}手模型")
+            return
+        finally:
+            probe.close()
+        try:
+            self._viewer_procs[side] = subprocess.Popen(
+                [exe, "--urdf", urdf, "--port", str(port)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True)
+            self._viewer_launched[side] = True
+            self._viewer_btn[side].config(text=f"■ 关闭{side_cn}手模型")
+            print(f"[VIEWER] 已启动{side_cn}手模型 (port={port})；"
+                  f"模型跟随 Manus 手套数据")
+        except OSError as e:
+            print(f"[VIEWER] 启动{side_cn}手模型失败: {e}")
+
+    def _auto_start_viewer(self, side: str):
+
+        # 仅在进入 Manus 运行态时触发一次：已在运行或端口已被占用（可能手动开过
+        # viewer）都不重开，避免用户关掉窗口后又自动弹回来。
+        proc = self._viewer_procs.get(side)
+        if proc is not None and proc.poll() is None:
+            return
+        port = MANUS_VIEWER_PORTS[side]
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            print(f"[VIEWER] 端口 {port} 已被占用（可能已手动打开 viewer），跳过自动弹出")
+            return
+        finally:
+            probe.close()
+        self._toggle_hand_viewer(side)
+
+    def _kill_app_spawned_viewers(self, app_pid: int,
+                                  proc_comm: str = "ghand_viewer",
+                                  timeout_s: float = 45.0):
+
+        # ghand_teleop 启动后不久会 fork 出自己的 ghand_viewer（绑 15000/15001，
+        # 用 config/ 里的 URDF）。本 GUI 已先占用这两个端口收 Manus 数据，它的
+        # bind 会失败、窗口必然静止。这里扫描 /proc，把父进程为 app_pid 的
+        # viewer 清掉，只保留 GUI 在 15002/15003 开的跟随模型窗口。
+        # 实测 ghand_teleop 要等手检测完成后（启动后 ~12s）才 fork viewer，
+        # 所以观察窗要给足（45s）；app 进程一消失就提前收工（此时 killpg
+        # 已连 viewer 一起清掉）。
+        deadline = time.monotonic() + timeout_s
+        killed = set()
+        while time.monotonic() < deadline:
+            try:
+                os.kill(app_pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                # 看不到状态也当作还活着，继续扫（正常路径 app_pid 是自己的
+                # 子进程，不会走到这里）。
+                pass
+            try:
+                entries = os.listdir("/proc")
+            except OSError:
+                return
+            for ent in entries:
+                if not ent.isdigit():
+                    continue
+                pid = int(ent)
+                if pid in killed:
+                    continue
+                try:
+                    with open(f"/proc/{pid}/stat", "r", encoding="utf-8") as f:
+                        stat = f.read()
+                except OSError:
+                    continue
+                rb = stat.rfind(")")
+                comm = stat[stat.find("(") + 1:rb]
+                if comm != proc_comm:
+                    continue
+                try:
+                    # "pid (comm) state ppid ..."
+                    ppid = int(stat[rb + 2:].split()[1])
+                except (IndexError, ValueError):
+                    continue
+                if ppid != app_pid:
+                    continue
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    killed.add(pid)
+                    print(f"[VIEWER] 已清理 ghand_teleop 自带的模型窗口 "
+                          f"(pid={pid})，保留 GUI 的跟随模型窗口", flush=True)
+                except OSError:
+                    pass
+            time.sleep(0.5)
 
     def _on_glove_map_change(self):
 
@@ -3814,6 +4157,31 @@ class R1GHandDirectGUI:
                 print(f"[GLOVE] stop error: {e}")
             print("[GLOVE] 手套链路已停止")
 
+        # 窗口是 Manus 链路的一部分：链路一停，GUI 自己开的模型窗口也一起关，
+        # 并复位自动弹出标记（下次进 Manus 时重新弹出）。
+        self._stop_hand_viewers()
+
+    def _stop_hand_viewers(self):
+
+        for side in ("left", "right"):
+            side_cn = "左" if side == "left" else "右"
+            proc = self._viewer_procs.get(side)
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                print(f"[VIEWER] 已关闭{side_cn}手模型窗口", flush=True)
+            self._viewer_procs[side] = None
+            self._viewer_launched[side] = False
+            btn = self._viewer_btn.get(side)
+            if btn is not None:
+                btn.config(text=f"▶ 打开{side_cn}手模型")
+
     def _start_io_glove(self):
 
         if not RUN_GLOVE_SH.is_file():
@@ -3866,6 +4234,12 @@ class R1GHandDirectGUI:
                 start_new_session=True)
             self._glove_proc_kind = "manus"
             threading.Thread(target=self._glove_read_output, daemon=True).start()
+            # ghand_teleop 会自己 fork 一个 viewer（绑 15000/15001）。这两个端口
+            # 已被本 GUI 占用收 Manus 数据，它绑不上端口、窗口必然静止，还会和
+            # GUI 在 15002/15003 开的跟随模型叠成两个窗口——起一个守护线程把它
+            # 清掉（见 _kill_app_spawned_viewers）。
+            threading.Thread(target=self._kill_app_spawned_viewers,
+                             args=(self._glove_proc.pid,), daemon=True).start()
         except Exception as e:
             self._set_glove_status(f"启动失败: {e}", "red")
             self._glove_proc = None
@@ -3879,6 +4253,7 @@ class R1GHandDirectGUI:
         if self._glove_timer_id is None:
             self._glove_teleop_tick()
         self._set_glove_status("Manus 手套运行中", "green")
+        # 模型窗口在收到该侧手套首个数据包时自动弹出（见 _maybe_auto_open_viewer）
 
     def _glove_read_output(self):
 
@@ -4017,7 +4392,7 @@ class R1GHandDirectGUI:
     def _build_video_ui(self):
 
         pad = {"padx": 6, "pady": 4}
-        vf = ttk.LabelFrame(self.root, text="📷 R1 头部相机视频流")
+        vf = ttk.LabelFrame(self._page, text="📷 R1 头部相机视频流")
         vf.pack(fill=tk.X, **pad)
 
         row1 = ttk.Frame(vf)
@@ -4125,7 +4500,7 @@ class R1GHandDirectGUI:
         pad = {"padx": 6, "pady": 4}
 
 
-        top = ttk.Frame(self.root)
+        top = ttk.Frame(self._page)
         top.pack(fill=tk.X, **pad)
         ttk.Label(top, text="状态:").pack(side=tk.LEFT)
         self.phase_var = tk.StringVar(value="等待中...")
@@ -4199,7 +4574,7 @@ class R1GHandDirectGUI:
                   font=("", 12, "bold"), foreground="blue").pack(side=tk.RIGHT, padx=10)
 
 
-        pf = ttk.LabelFrame(self.root, text="快捷预设")
+        pf = ttk.LabelFrame(self._page, text="快捷预设")
         pf.pack(fill=tk.X, **pad)
         ttk.Button(pf, text="左手张开",
                    command=lambda: self._apply_preset(None, "open", None)
@@ -4239,7 +4614,7 @@ class R1GHandDirectGUI:
         self._pause_btn.pack(side=tk.LEFT, **pad)
 
 
-        pico_f = ttk.LabelFrame(self.root, text="PICO 遥操作 (Pico Teleop)")
+        pico_f = ttk.LabelFrame(self._page, text="PICO 遥操作 (Pico Teleop)")
         pico_f.pack(fill=tk.X, **pad)
 
         pico_row1 = ttk.Frame(pico_f)
@@ -4365,7 +4740,7 @@ class R1GHandDirectGUI:
                             variable=self._pico_play_target).pack(side=tk.LEFT, padx=4)
 
 
-        glove_f = ttk.LabelFrame(self.root, text="数据手套遥操灵巧手 (IO / Manus 手套 → GHand5)")
+        glove_f = ttk.LabelFrame(self._page, text="数据手套遥操灵巧手 (IO / Manus 手套 → GHand5)")
         glove_f.pack(fill=tk.X, **pad)
 
         glove_row1 = ttk.Frame(glove_f)
@@ -4409,8 +4784,21 @@ class R1GHandDirectGUI:
         self._glove_led["right"] = ttk.Label(glove_row2, text="●", foreground="#666666", font=("", 13))
         self._glove_led["right"].pack(side=tk.LEFT, padx=(0, 4))
 
+        glove_row3 = ttk.Frame(glove_f)
+        glove_row3.pack(fill=tk.X, padx=4, pady=2)
+        for side in ("left", "right"):
+            btn = ttk.Button(
+                glove_row3,
+                text=f"▶ 打开{'左' if side == 'left' else '右'}手模型",
+                command=lambda s=side: self._toggle_hand_viewer(s))
+            btn.pack(side=tk.LEFT, padx=4)
+            self._viewer_btn[side] = btn
+        ttk.Label(glove_row3, text="(GHand Native Viewer 模型窗口：选「Manus 手套」"
+                                  "运行后自动弹出并跟随手套，也可用按钮手动开/关)",
+                  foreground="gray").pack(side=tk.LEFT, padx=4)
 
-        objf = ttk.LabelFrame(self.root, text="物体控制")
+
+        objf = ttk.LabelFrame(self._page, text="物体控制")
         objf.pack(fill=tk.X, **pad)
         ttk.Button(objf, text="冻结", command=self._freeze_obj).pack(side=tk.LEFT, **pad)
         ttk.Button(objf, text="解冻", command=self._unfreeze_obj).pack(side=tk.LEFT, **pad)
@@ -4421,7 +4809,7 @@ class R1GHandDirectGUI:
         ttk.Label(objf, textvariable=self.obj_pos_var, foreground="gray").pack(side=tk.LEFT, padx=10)
 
 
-        sf = ttk.LabelFrame(self.root, text="仿真速度限制 (rad/步)")
+        sf = ttk.LabelFrame(self._page, text="仿真速度限制 (rad/步)")
         sf.pack(fill=tk.X, **pad)
 
         arm_row = ttk.Frame(sf)
@@ -4455,7 +4843,7 @@ class R1GHandDirectGUI:
         ttk.Label(real_row, textvariable=self.real_arm_speed_label, width=20).pack(side=tk.LEFT)
 
 
-        grip_frame = ttk.LabelFrame(self.root, text="抓握力度")
+        grip_frame = ttk.LabelFrame(self._page, text="抓握力度")
         grip_frame.pack(fill=tk.X, **pad)
 
 
@@ -4485,7 +4873,7 @@ class R1GHandDirectGUI:
         ttk.Label(right_grip_row, textvariable=self.grip_right_label_var, width=6).pack(side=tk.LEFT)
 
 
-        agf = ttk.LabelFrame(self.root, text="自适应抓取 (触觉闭环)")
+        agf = ttk.LabelFrame(self._page, text="自适应抓取 (触觉闭环)")
         agf.pack(fill=tk.X, **pad)
         ag_row = ttk.Frame(agf)
         ag_row.pack(fill=tk.X, padx=4, pady=4)
@@ -4508,7 +4896,7 @@ class R1GHandDirectGUI:
         self._ag_btn_both.pack(side=tk.LEFT, padx=4)
 
 
-        sim_agf = ttk.LabelFrame(self.root, text="仿真自适应抓取 (位置误差检测)")
+        sim_agf = ttk.LabelFrame(self._page, text="仿真自适应抓取 (位置误差检测)")
         sim_agf.pack(fill=tk.X, **pad)
         sim_ag_row = ttk.Frame(sim_agf)
         sim_ag_row.pack(fill=tk.X, padx=4, pady=4)
@@ -4529,7 +4917,7 @@ class R1GHandDirectGUI:
         self._build_video_ui()
 
 
-        nb = ttk.Notebook(self.root)
+        nb = ttk.Notebook(self._page)
         nb.pack(fill=tk.BOTH, expand=True, **pad)
         self.arm_tab = ttk.Frame(nb)
         self.left_hand_tab = ttk.Frame(nb)
@@ -4549,12 +4937,36 @@ class R1GHandDirectGUI:
                        command=lambda s=side: self._apply_preset(None, "grasp" if s == "left" else None, "grasp" if s == "right" else None)
                        ).pack(side=tk.LEFT, padx=2)
 
+        head_ref_frame = ttk.LabelFrame(self.arm_tab, text="标定参考位（头部+腰部，手眼标定用）")
+        head_ref_frame.pack(fill=tk.X, padx=4, pady=4)
+        head_ref_row = ttk.Frame(head_ref_frame)
+        head_ref_row.pack(fill=tk.X, padx=4, pady=4)
+        ttk.Button(head_ref_row, text="📌 记住当前位为参考位",
+                   command=self._head_ref_save).pack(side=tk.LEFT, padx=2)
+        ttk.Button(head_ref_row, text="🎯 回参考位（头+腰）",
+                   command=self._head_ref_go).pack(side=tk.LEFT, padx=2)
+        self._head_ref_status_var = tk.StringVar(value="参考位文件: calib/head_ref.json")
+        self._head_ref_status_label = ttk.Label(head_ref_row, textvariable=self._head_ref_status_var,
+                                                foreground="gray")
+        self._head_ref_status_label.pack(side=tk.LEFT, padx=8)
+        if HEAD_REF_FILE.exists():
+            try:
+                d = json.loads(HEAD_REF_FILE.read_text(encoding="utf-8"))
+                w_txt = (f" w={math.degrees(float(d['waist_yaw'])):+.1f}°"
+                         if "waist_yaw" in d else "")
+                self._head_ref_status_var.set(
+                    f"已存参考位 p={math.degrees(float(d['head_pitch'])):+.1f}° "
+                    f"y={math.degrees(float(d['head_yaw'])):+.1f}°{w_txt}")
+                self._head_ref_status_label.config(foreground="green")
+            except (OSError, ValueError, KeyError):
+                pass
+
         self._build_sliders(self.arm_tab, R1_ARM_JOINTS)
         self._build_sliders(self.left_hand_tab, LEFT_HAND_JOINTS)
         self._build_sliders(self.right_hand_tab, RIGHT_HAND_JOINTS)
 
 
-        hint = ttk.LabelFrame(self.root, text="架构说明")
+        hint = ttk.LabelFrame(self._page, text="架构说明")
         hint.pack(fill=tk.X, **pad)
         ttk.Label(hint, justify=tk.LEFT, foreground="gray", text=(
             "滑块 → 同时写入仿真和真机数据\n"

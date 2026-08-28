@@ -103,6 +103,10 @@ class GloveTeleopConfig:
 @dataclass(frozen=True)
 class ManusTeleopConfig:
     udp_ports: dict[str, int]
+    viewer_ports: dict[str, int]
+    viewer_exe: str
+    viewer_urdf_left: str
+    viewer_urdf_right: str
 
 
 @dataclass(frozen=True)
@@ -349,6 +353,12 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 udp_ports={
                     str(k): int(v) for k, v in teleop_manus["udp_ports"].items()
                 },
+                viewer_ports={
+                    str(k): int(v) for k, v in teleop_manus["viewer_ports"].items()
+                },
+                viewer_exe=str(teleop_manus["viewer_exe"]),
+                viewer_urdf_left=str(teleop_manus["viewer_urdf_left"]),
+                viewer_urdf_right=str(teleop_manus["viewer_urdf_right"]),
             ),
         ),
         physics=PhysicsConfig(
