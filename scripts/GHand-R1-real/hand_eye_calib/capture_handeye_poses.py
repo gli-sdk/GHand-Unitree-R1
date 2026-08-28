@@ -5,7 +5,8 @@
 
 前置条件:
   1) 已完成内参标定（calib/fisheye_K.npy、fisheye_D.npy 存在）
-  2) 打印 ArUco 标记（默认 DICT_6X6_250 id=0，边长 8cm）贴硬板
+  2) 打印 ArUco 标记（默认 DICT_6X6_250 id=0，边长 8cm）贴硬板，再刚性固定到
+     夹爪/腕上（求解假设 gripper2marker 恒定，标记必须随夹爪一起动，不能手拿）
   3) 关掉 GUI 的「img全景」视频窗口（端口冲突），GUI 继续开着用于拖机械臂
   4) 保持手机 APP 预览页开启
   5) 把头部摆到想要的观察位、腰部摆到常用朝向并保持。相机装在头部，头部动则
@@ -17,8 +18,10 @@
 
 操作:
   用 GUI 拖机械臂，把夹爪/腕部摆到工作空间不同位置和姿态；
-  手拿 ArUco 标记在镜头前 0.3~0.8m 处，让标记被检出；
+  标记随夹爪一起动，摆位姿时让它朝向相机、距镜头 0.3~0.8m 可被检出；
   每摆好一个位姿 → 按 SPACE 记录一帧（机械臂位姿 + 标记位姿 + 图像快照）。
+  加 --auto 自动挑选：夹爪静止 + 与上一记录位姿平移≥5cm 或旋转≥15° + 标记
+  距离 0.3~0.8m/重投影/头腰参考位全部合格才自动记录，采满 N 组自动退出。
   建议 15 组以上；平移跨度 ≥10cm、旋转跨度 ≥30°；位姿要覆盖后续实际作业区域。
   Q = 退出。记录文件: poses_handeye.jsonl
 """
@@ -39,6 +42,37 @@ IMGS_DIR = BASE_DIR / "poses_imgs"
 CALIB_DIR = BASE_DIR / "calib"
 HEAD_REF_FILE = CALIB_DIR / "head_ref.json"   # GUI「记住/回参考位」按钮与本脚本共用
 
+# 自动模式（--auto）门限
+STEADY_FRAMES = 4         # 连续静止帧数: 夹爪 FK 稳定才记录，防拖拽中误拍
+STEADY_TRA_M = 0.004      # 静止判定: 相邻帧夹爪平移阈值(m)
+STEADY_ROT_DEG = 2.0      # 静止判定: 相邻帧夹爪旋转阈值(deg)
+MIN_SHIFT_TRA_M = 0.05    # 与上一已记录位姿的最小平移(m)
+MIN_SHIFT_ROT_DEG = 15.0  # 与上一已记录位姿的最小旋转(deg)
+MARKER_D_MIN, MARKER_D_MAX = 0.3, 0.8   # 标记离镜头距离范围(m)
+MIN_SAVE_INTERVAL = 1.5   # 自动模式: 两次记录的最小间隔(秒)
+
+
+def auto_record_ok(steady_cnt, since_save, d_last_tra, d_last_rot,
+                   marker_ok, reproj_ok, dist_ok, head_ok,
+                   min_interval=MIN_SAVE_INTERVAL):
+    """自动模式: 当前帧是否值得记录 → (go, 未满足原因列表)。纯函数，便于测试。"""
+    why = []
+    if steady_cnt < STEADY_FRAMES:
+        why.append(f"未停稳{steady_cnt}/{STEADY_FRAMES}")
+    if since_save < min_interval:
+        why.append("间隔中")
+    if d_last_tra < MIN_SHIFT_TRA_M and d_last_rot < MIN_SHIFT_ROT_DEG:
+        why.append("与上一位姿太近")
+    if not marker_ok:
+        why.append("未检出标记")
+    elif not reproj_ok:
+        why.append("重投影超限")
+    elif not dist_ok:
+        why.append(f"距离超{MARKER_D_MIN}~{MARKER_D_MAX}m")
+    if not head_ok:
+        why.append("头/腰偏离参考位")
+    return (not why, why)
+
 
 def main():
     ap = argparse.ArgumentParser(description="采集 R1 手眼标定位姿对")
@@ -50,6 +84,12 @@ def main():
     ap.add_argument("--calib-dir", type=Path, default=CALIB_DIR)
     ap.add_argument("--max-reproj", type=float, default=1.5,
                     help="ArUco 重投影误差上限(px)，超过拒绝记录")
+    ap.add_argument("--auto", action="store_true",
+                    help="自动挑选位姿（静止+与上一位姿差异+标记质量全合格自动记录）")
+    ap.add_argument("--max-samples", type=int, default=15,
+                    help="自动模式记录上限（本侧），达到后自动退出")
+    ap.add_argument("--min-interval", type=float, default=MIN_SAVE_INTERVAL,
+                    help="自动模式两次记录的最小间隔(秒)")
     args = ap.parse_args()
 
     K, D = load_K_D(args.calib_dir)
@@ -80,12 +120,26 @@ def main():
     print(f"side={args.side}  ArUco={args.aruco} id={args.id}  边长={args.marker_len}m")
     print(f"已有 {n} 组记录。SPACE=记录  Q=退出")
     print("要求: 头部+腰部保持参考位（优先读 calib/head_ref.json，否则自动锁定；R 重锁并保存）、"
-          "标记离镜头 0.3~0.8m")
+          "标记（刚性固定在夹爪上）离镜头 0.3~0.8m")
+    if args.auto:
+        print(f"AUTO 自动挑选: 夹爪静止{STEADY_FRAMES}帧"
+              f"(相邻帧平移<{STEADY_TRA_M * 1000:.0f}mm 且旋转<{STEADY_ROT_DEG:.0f}°) + "
+              f"与上一位姿平移≥{MIN_SHIFT_TRA_M * 100:.0f}cm 或旋转≥{MIN_SHIFT_ROT_DEG:.0f}° + "
+              f"标记距离 {MARKER_D_MIN}~{MARKER_D_MAX}m/重投影/参考位合格，"
+              f"采满 {args.max_samples} 组自动退出")
     print("=" * 60)
 
     last_T = None
+    for _e in reversed(entries):          # 续采: 以最近一次同侧记录为去重/提示基准
+        if _e.get("side") == args.side:
+            last_T = fk_torso(_e["side"], _e["q"])
+            break
+    n_side = sum(1 for e in entries if e.get("side") == args.side)  # 本侧已有记录数
     head_ref = None   # 标定参考位 (pitch, yaw, waist)，首次读到关节状态时锁定，R 键重锁
     last_st = None    # 最近一次有效关节状态（供 R 键重锁参考位）
+    steady_cnt = 0    # 自动模式: 连续静止帧数
+    prev_T = None     # 自动模式: 上一帧夹爪 FK（判静止）
+    last_save_t = 0.0 # 自动模式: 上一次记录时刻（防连拍）
     if HEAD_REF_FILE.exists():
         try:
             d = json.loads(HEAD_REF_FILE.read_text(encoding="utf-8"))
@@ -118,6 +172,9 @@ def main():
             head_bad = False
             T_c2m = None
             reproj_px = None
+            auto_go = False     # 自动模式: 本帧是否值得自动记录
+            auto_why = []       # 自动模式: 未满足原因（画面显示「等待: ...」）
+            T_cur = None        # 自动模式: 本帧夹爪 FK（记录分支复用）
             if frame is not None:
                 disp = frame.copy()
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -148,6 +205,8 @@ def main():
                                         0.9, (0, 255, 0), 2)
                 st = read_arm_state()
                 if st is None:
+                    steady_cnt = 0   # 自动模式: 关节状态断了 → 静止计数清零
+                    prev_T = None
                     cv2.putText(disp, "NO ARM STATE - 桥未运行", (20, 120),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
                 else:
@@ -173,6 +232,36 @@ def main():
                                 f"y={np.rad2deg(hy_r):+.1f} w={np.rad2deg(hw_r):+.1f} deg  (R=重锁)",
                                 (20, 150), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.8, (255, 255, 0), 2)
+                    if args.auto:
+                        q_cur = {j: float(st[j]) for j in ARM_CHAINS[args.side]}
+                        T_cur = fk_torso(args.side, q_cur)
+                        if prev_T is None:
+                            steady_cnt = 0
+                        else:
+                            dtra = float(np.linalg.norm(T_cur[:3, 3] - prev_T[:3, 3]))
+                            drot = rot_angle_deg(T_cur[:3, :3], prev_T[:3, :3])
+                            steady_cnt = steady_cnt + 1 if (dtra < STEADY_TRA_M
+                                                            and drot < STEADY_ROT_DEG) else 0
+                        prev_T = T_cur
+                        if last_T is None:
+                            d_last_tra, d_last_rot = 1e9, 1e9
+                        else:
+                            d_last_tra = float(np.linalg.norm(T_cur[:3, 3] - last_T[:3, 3]))
+                            d_last_rot = rot_angle_deg(T_cur[:3, :3], last_T[:3, :3])
+                        dist = None if T_c2m is None else float(np.linalg.norm(T_c2m[:3, 3]))
+                        auto_go, auto_why = auto_record_ok(
+                            steady_cnt, time.monotonic() - last_save_t,
+                            d_last_tra, d_last_rot,
+                            marker_ok=(T_c2m is not None),
+                            reproj_ok=(reproj_px is not None and reproj_px <= args.max_reproj),
+                            dist_ok=(dist is not None and MARKER_D_MIN <= dist <= MARKER_D_MAX),
+                            head_ok=(not head_bad), min_interval=args.min_interval)
+                        if auto_go:
+                            cv2.putText(disp, "AUTO SAVING...", (20, 210),
+                                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
+                        elif auto_why:
+                            cv2.putText(disp, "等待: " + "/".join(auto_why), (20, 210),
+                                        cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 255), 2)
                 cv2.putText(disp, f"records: {n}", (20, 180),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
             else:
@@ -193,27 +282,35 @@ def main():
                     save_head_ref()
                 else:
                     print("无机械臂状态，无法锁定参考位。")
-            if key == ord(" "):
+            if key == ord(" ") or auto_go:
+                manual = (not auto_go)          # SPACE 手动记录；auto_go 为自动触发
                 if T_c2m is None:
-                    print("未检出目标 ArUco 标记，未记录。")
+                    if manual:
+                        print("未检出目标 ArUco 标记，未记录。")
                     continue
                 if reproj_px is None or reproj_px > args.max_reproj:
-                    print(f"ArUco 重投影误差过大（{reproj_px:.2f}px > "
-                          f"{args.max_reproj:.2f}px），已跳过。")
+                    if manual:
+                        print(f"ArUco 重投影误差过大（{reproj_px:.2f}px > "
+                              f"{args.max_reproj:.2f}px），已跳过。")
                     continue
-                st = read_arm_state()
-                if st is None:
-                    print("无机械臂状态（shm 未就绪），未记录。")
-                    continue
-                if head_ref is None:
-                    head_ref = (float(st["head_pitch_joint"]),
-                                float(st["head_yaw_joint"]),
-                                float(st["waist_yaw_joint"]))
-                if head_bad:
-                    print("警告: 头/腰偏离参考位，该记录在 solve 阶段会被排除，"
-                          "建议回到参考位后重录（或按 R 重新锁定）。")
-                q = {j: float(st[j]) for j in ARM_CHAINS[args.side]}
-                T_t2g = fk_torso(args.side, q)
+                if manual:
+                    st_rec = read_arm_state()   # 手动: 以按键时刻的最新状态为准
+                    if st_rec is None:
+                        print("无机械臂状态（shm 未就绪），未记录。")
+                        continue
+                    if head_ref is None:
+                        head_ref = (float(st_rec["head_pitch_joint"]),
+                                    float(st_rec["head_yaw_joint"]),
+                                    float(st_rec["waist_yaw_joint"]))
+                    if head_bad:
+                        print("警告: 头/腰偏离参考位，该记录在 solve 阶段会被排除，"
+                              "建议回到参考位后重录（或按 R 重新锁定）。")
+                    T_t2g = fk_torso(args.side, {j: float(st_rec[j])
+                                                 for j in ARM_CHAINS[args.side]})
+                else:
+                    st_rec = st                 # 自动: 直接用本帧状态（静止门限已保证稳定）
+                    T_t2g = T_cur
+                q = {j: float(st_rec[j]) for j in ARM_CHAINS[args.side]}
                 img_name = f"pose_{n + 1:03d}.jpg"
                 cv2.imwrite(str(imgs_dir / img_name), frame)
                 entry = {
@@ -222,12 +319,12 @@ def main():
                     "side": args.side,
                     "img": img_name,
                     "q": q,
-                    "head_pitch": float(st["head_pitch_joint"]),
-                    "head_yaw": float(st["head_yaw_joint"]),
+                    "head_pitch": float(st_rec["head_pitch_joint"]),
+                    "head_yaw": float(st_rec["head_yaw_joint"]),
                     "head_pitch_ref": float(head_ref[0]),
                     "head_yaw_ref": float(head_ref[1]),
                     "waist_yaw_ref": float(head_ref[2]),
-                    "waist_yaw": float(st["waist_yaw_joint"]),
+                    "waist_yaw": float(st_rec["waist_yaw_joint"]),
                     "rvec": T_c2m[:3, :3].tolist(),  # 存旋转矩阵，避免 Rodrigues 歧义
                     "tvec": T_c2m[:3, 3].tolist(),
                     "reproj_px": reproj_px,
@@ -236,16 +333,23 @@ def main():
                 with open(out_file, "a") as f:
                     f.write(json.dumps(entry) + "\n")
                 n += 1
+                n_side += 1
+                last_save_t = time.monotonic()
                 gx = T_t2g[:3, 3]
-                print(f"[{n}] 已记录 {img_name}  夹爪 xyz=({gx[0]:.3f},{gx[1]:.3f},{gx[2]:.3f})m"
+                tag = "自动" if auto_go else ""
+                print(f"[{n}] 已{tag}记录 {img_name}  夹爪 xyz=({gx[0]:.3f},{gx[1]:.3f},{gx[2]:.3f})m"
                       f"  标记 d={np.linalg.norm(T_c2m[:3, 3]):.2f}m"
                       + ("  <-- 头/腰偏离参考位!" if head_bad else ""))
                 if last_T is not None:
                     dt = float(np.linalg.norm(T_t2g[:3, 3] - last_T[:3, 3]))
                     dr = rot_angle_deg(T_t2g[:3, :3], last_T[:3, :3])
-                    if dt < 0.05 and dr < 15.0:
-                        print("    提示: 与上一位姿太接近，请平移≥5cm 或旋转≥15°再录。")
+                    if dt < MIN_SHIFT_TRA_M and dr < MIN_SHIFT_ROT_DEG:
+                        print(f"    提示: 与上一位姿太接近，请平移≥{MIN_SHIFT_TRA_M * 100:.0f}cm "
+                              f"或旋转≥{MIN_SHIFT_ROT_DEG:.0f}°再录。")
                 last_T = T_t2g
+                if args.auto and n_side >= args.max_samples:
+                    print(f"已自动采集 {n_side} 组（≥{args.max_samples}），自动退出。")
+                    break
     finally:
         reader.close()
         cv2.destroyAllWindows()

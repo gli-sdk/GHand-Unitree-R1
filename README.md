@@ -41,30 +41,36 @@ R1Ghand/
 │   ├── assets.yaml             # Joint name tables, scene placement
 │   ├── r1_poses.yaml           # Pose data (kept as-is, loaded by the loader)
 │   └── r1ghand_hw.json         # Runtime-written adapter persistence (GUI)
+├── src/                        # Reusable modules, independently importable/testable
+│   ├── pico/
+│   │   └── reader.py           # PICO ConsoleDemo stdout → state JSON (real teleop)
+│   └── retargeting/
+│       ├── arm_ik.py           # Real-robot IK (cleaned R1_A5_ArmIK, xr cache)
+│       ├── pico_mapping.py     # Pico → dual-arm IK wrapper (GUI teleop solver)
+│       └── arm_ik_official.py  # CasADi+IPOPT IK with elbow guidance (sim teleop)
 ├── scripts/
-│   ├── run_r1ghand.py          # Isaac Lab sim entry (--mode gui)
-│   ├── control_r1ghand_gui_direct.py   # Real-robot teleop GUI (Tkinter)
-│   ├── control_r1ghand_gui.py          # Legacy GUI (path-level decoupling only)
-│   ├── pico_dual_reader.py     # ConsoleDemo stdout → /tmp/r1_pico_state.json
-│   ├── pico_sim_teleop.py      # Pico state → sim control JSON, recording replay
-│   ├── run_pico_dual_bridge.sh # Starts PICO PC service + reader (env-var config)
-│   ├── hand_hardware.py        # pysoem EtherCAT driver, dual GHand5 shared master
-│   ├── r1_arm_json_bridge.cpp  # C++ SHM ↔ DDS bridge for the real R1 (vendored)
-│   ├── r1_dds_bridge.cpp       # Legacy file-based DDS bridge (alternative)
-│   ├── build_r1_bridges.sh     # Compiles both C++ bridges against unitree_sdk2
-│   ├── sdk_slave_index.patch   # Patch for GHand-Python-SDK (dual-hand support)
-│   ├── r1_a5_ik.py             # Pinocchio damped least-squares IK (pickle cache)
-│   ├── r1_a5_ik_official.py    # CasADi + IPOPT IK
-│   ├── r1_a5_ik_xr.py          # vendored Unitree R1_A5_ArmIK (GUI solver)
-│   ├── teach_drag.py           # Drag-teaching via SHM active=2 (limp mode)
-│   ├── glove_state_bridge.py   # Glove gateway ROS2 topics → /tmp/r1_glove_state.json
-│   ├── run_glove.sh            # Optional glove gateway + bridge launcher
-│   ├── ros2_adaptive_grasp.py  # ROS2 adaptive-grasp service bridge
-│   ├── build_r1ghand_urdf.py   # Regenerates urdf/R1Ghand.urdf
-│   ├── build_r1ghand_mjcf.py   # Regenerates mjcf/R1Ghand.xml
-│   ├── convert_to_usd.py       # URDF → USD conversion
-│   ├── convert_recording_to_sim.py  # Real recordings → sim replay JSONL
-│   └── ...                     # test_*/diagnose_*/monitor helpers
+│   ├── GHand-R1-real/                # Real-robot case
+│   │   ├── control_r1ghand_gui_direct.py   # Real-robot teleop GUI (Tkinter)
+│   │   ├── hand_hardware.py          # pysoem EtherCAT driver, dual GHand5 shared master
+│   │   ├── glove_state_bridge.py     # Glove gateway ROS2 topics → /tmp/r1_glove_state.json
+│   │   ├── run_glove.sh              # Optional glove gateway + bridge launcher
+│   │   ├── r1_arm_json_bridge.cpp    # C++ SHM ↔ DDS bridge for the real R1 (vendored)
+│   │   ├── build_r1_bridges.sh       # Compiles the C++ bridge against unitree_sdk2
+│   │   ├── sdk_slave_index.patch     # Patch for GHand-Python-SDK (dual-hand support)
+│   │   ├── r1_a5_ik_xr.py            # Vendored R1_A5_ArmIK; cleaned copy in src/retargeting/arm_ik.py
+│   │   ├── pico_dual_reader.py       # Original script of src/pico/reader.py (kept as-is)
+│   │   └── hand_eye_calib/           # Hand-eye calibration tools (eye-to-hand)
+│   ├── GHand-R1-sim/                 # Simulation case
+│   │   ├── run_r1ghand.py            # Isaac Lab sim entry (--mode gui)
+│   │   ├── pico_sim_teleop.py        # Pico state → sim control JSON, recording replay
+│   │   ├── r1_a5_ik.py               # Pinocchio damped least-squares IK (pickle cache)
+│   │   ├── r1_a5_ik_official.py      # Original script; logic now in src/retargeting/arm_ik_official.py
+│   │   ├── build_r1ghand_urdf.py     # Regenerates urdf/R1Ghand.urdf
+│   │   ├── build_r1ghand_mjcf.py     # Regenerates mjcf/R1Ghand.xml
+│   │   ├── convert_to_usd.py         # URDF → USD conversion
+│   │   ├── convert_recording_to_sim.py  # Real recordings → sim replay JSONL
+│   │   └── diagnose_usd.py           # USD asset diagnostics
+│   └── run_pico_dual_bridge.sh       # Shared launcher: PICO PC service + reader
 ├── meshes/                     # R1 and GHand5 STL meshes
 ├── mjcf/                       # r1_upper.xml, R1Ghand.xml, hand MJCF sources
 ├── urdf/                       # R1Ghand.urdf, ghand5_*.urdf, r1_a5.urdf + meshes
@@ -158,17 +164,17 @@ cd ~/unitree_sdk2 && mkdir -p build && cd build && cmake .. && make
 Then compile both bridges from this repo:
 
 ```bash
-~/R1Ghand/scripts/build_r1_bridges.sh          # defaults to ~/unitree_sdk2
+~/R1Ghand/scripts/GHand-R1-real/build_r1_bridges.sh          # defaults to ~/unitree_sdk2
 ```
 
-The script accepts an optional SDK root argument. Binaries land in `scripts/` and are gitignored.
+The script accepts an optional SDK root argument. Binaries land in `scripts/GHand-R1-real/` and are gitignored.
 
 ### 4.3 GHand-Python-SDK + Dual-Hand Patch
 
 ```bash
 git clone https://gitee.com/glitech/GHand-Python-SDK.git ~/GHand-Python-SDK
 pip install pysoem
-cd ~/GHand-Python-SDK && patch -p1 < ~/R1Ghand/scripts/sdk_slave_index.patch
+cd ~/GHand-Python-SDK && patch -p1 < ~/R1Ghand/scripts/GHand-R1-real/sdk_slave_index.patch
 ```
 
 The patch adds `slave_index` and `shared_master` parameters to the SDK's `EthercatClient` so both hands can share one bus (see FAQ §9.3).
@@ -187,15 +193,15 @@ The headset IP `192.168.1.36` lives in `config/teleop.yaml`.
 
 ### 4.5 Glove Gateway (Optional)
 
-Data-glove teleop runs through the `ghand-io` gateway, a large external dependency that is **not bundled** in this repo (`external/ghand-io`, gitignored). If you have the gateway, place it under `external/ghand-io`; `scripts/run_glove.sh` then starts the gateway (port 8080, override with `GATEWAY_PORT`), selects the `ghand5` mapping and runs `glove_state_bridge.py`, which forwards the glove ROS2 topics to `/tmp/r1_glove_state.json`.
+Data-glove teleop runs through the `ghand-io` gateway, a large external dependency that is **not bundled** in this repo (`external/ghand-io`, gitignored). If you have the gateway, place it under `external/ghand-io`; `scripts/GHand-R1-real/run_glove.sh` then starts the gateway (port 8080, override with `GATEWAY_PORT`), selects the `ghand5` mapping and runs `glove_state_bridge.py`, which forwards the glove ROS2 topics to `/tmp/r1_glove_state.json`.
 
 ### 4.6 Vendored Asset Attribution
 
 The following files are vendored from Unitree's official open-source repositories so this repo stays self-contained:
 
-- `urdf/r1_a5.urdf` (with its 14 meshes in `urdf/meshes/`) is copied as-is from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate), Unitree's official XR/VR teleoperation project. You do **not** need to clone xr_teleoperate — the model is already bundled here. Both IK scripts load it through `ik_urdf` in `config/paths.yaml` to compute R1 A5 arm kinematics for teleop: `r1_a5_ik.py` (Pinocchio) and `r1_a5_ik_official.py` (CasADi). Only clone the official repo if you want to modify the robot model or read the original project.
-- `scripts/r1_a5_ik_xr.py` is adapted from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)'s `teleop/robot_control/robot_arm_ik.py` — the official `R1_A5_ArmIK` dual-arm solver (CasADi + IPOPT, URDF joint bounds, weighted moving-average filtering). The upstream `pinocchio.casadi` symbolic FK is replaced with an equivalent pure-CasADi FK (verified to 1e-15 against Pinocchio) to fit the ROS Humble Pinocchio build. The real-robot GUI uses this solver for PICO teleop.
-- `scripts/r1_arm_json_bridge.cpp` comes from [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2) (`example/r1/high_level`), Unitree's official SDK for real-robot motion control — this one you do clone and build (§4.2).
+- `urdf/r1_a5.urdf` (with its 14 meshes in `urdf/meshes/`) is copied as-is from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate), Unitree's official XR/VR teleoperation project. You do **not** need to clone xr_teleoperate — the model is already bundled here. The teleop IK modules load it through `ik_urdf` in `config/paths.yaml` to compute R1 A5 arm kinematics: `src/retargeting/arm_ik.py` (real-robot solver) and `src/retargeting/arm_ik_official.py` (sim solver, CasADi); their original scripts `r1_a5_ik.py` (Pinocchio, cache builder) and `r1_a5_ik_official.py` (CasADi) are kept in `scripts/GHand-R1-sim/`. Only clone the official repo if you want to modify the robot model or read the original project.
+- `scripts/GHand-R1-real/r1_a5_ik_xr.py` is adapted from [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)'s `teleop/robot_control/robot_arm_ik.py` — the official `R1_A5_ArmIK` dual-arm solver (CasADi + IPOPT, URDF joint bounds, weighted moving-average filtering). The upstream `pinocchio.casadi` symbolic FK is replaced with an equivalent pure-CasADi FK (verified to 1e-15 against Pinocchio) to fit the ROS Humble Pinocchio build. The cleaned copy lives in `src/retargeting/arm_ik.py` (with the `pico_mapping.py` wrapper), which the real-robot GUI uses for PICO teleop; the original script stays in `scripts/GHand-R1-real/`.
+- `scripts/GHand-R1-real/r1_arm_json_bridge.cpp` comes from [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2) (`example/r1/high_level`), Unitree's official SDK for real-robot motion control — this one you do clone and build (§4.2).
 
 All rights remain with the original authors.
 
@@ -207,7 +213,7 @@ Terminal 1 — simulation:
 
 ```bash
 conda activate isaaclab_stable
-python ~/R1Ghand/scripts/run_r1ghand.py --mode gui
+python ~/R1Ghand/scripts/GHand-R1-sim/run_r1ghand.py --mode gui
 ```
 
 Terminal 2 — PICO bridge (see §4.4 for prerequisites):
@@ -220,7 +226,7 @@ Terminal 3 — teleop translation into the sim:
 
 ```bash
 source /opt/ros/humble/setup.bash
-python3 ~/R1Ghand/scripts/pico_sim_teleop.py
+python3 ~/R1Ghand/scripts/GHand-R1-sim/pico_sim_teleop.py
 ```
 
 ### 5.2 Real-Robot Teleop (R1 A5)
@@ -236,7 +242,7 @@ cd ~/R1Ghand/scripts && ./run_pico_dual_bridge.sh
 Terminal 2 — SHM ↔ DDS bridge (replace the interface name with yours, see FAQ §9.2):
 
 ```bash
-cd ~/R1Ghand/scripts
+cd ~/R1Ghand/scripts/GHand-R1-real
 LD_LIBRARY_PATH=~/unitree_sdk2/thirdparty/lib/x86_64 ./r1_arm_json_bridge enx00e01b262837
 ```
 
@@ -244,7 +250,7 @@ Terminal 3 — teleop GUI (arms + both hands):
 
 ```bash
 source /opt/ros/humble/setup.bash
-python3 ~/R1Ghand/scripts/control_r1ghand_gui_direct.py
+python3 ~/R1Ghand/scripts/GHand-R1-real/control_r1ghand_gui_direct.py
 ```
 
 The GUI connects to the EtherCAT adapter (default `eno1`) for the hands and to the shared memory for the arms. Enable the PICO feed in the GUI and the robot follows the headset.
@@ -253,9 +259,9 @@ The GUI connects to the EtherCAT adapter (default `eno1`) for the hands and to t
 
 - `run_r1ghand.py --mode gui` runs a 240 Hz physics loop (Isaac Sim 5.1.0 / Isaac Lab 2.3.2) with position-PID actuation for all joints. Stiffness/damping, friction, DIP coupling (0.67) and table/grasp parameters are all in `config/physics.yaml`.
 - Control exchange is file-based IPC: `tmp/r1ghand_control.json` (in) and `tmp/r1ghand_state.json` (out), written atomically (`.tmp` + `os.replace`). `pico_sim_teleop.py` reads `/tmp/r1_pico_state.json` and writes the control file; it also replays recordings.
-- IK: `r1_a5_ik.py` is a Pinocchio damped least-squares solver (caches to `scripts/r1_a5_ik_cache.pkl` on first run); `r1_a5_ik_official.py` uses CasADi + IPOPT (caches to `scripts/r1_a5_ik_casadi_cache.pkl*`); `r1_a5_ik_xr.py` is the vendored official `R1_A5_ArmIK` dual-arm solver (caches to `scripts/r1_a5_ik_xr_cache.pkl`) and is the one the real-robot GUI uses for PICO teleop. The older two IK scripts are kept for simulation/recording. All three use `urdf/r1_a5.urdf` and need `source /opt/ros/humble/setup.bash` for their self-tests.
-- Regenerating assets: `build_r1ghand_urdf.py` builds `urdf/R1Ghand.urdf` (hand mount transforms are constants at the top of the script: left xyz=(0,0,0) rpy=(0,1.5708,0), right xyz=(0,0,0) rpy=(0,-1.5708,3.14159)); `convert_to_usd.py` converts the URDF into USD; `build_r1ghand_mjcf.py` builds `mjcf/R1Ghand.xml`; `diagnose_usd.py` checks the USD scene. `usd/v2/R1Ghand.usda` is the shipped scene asset.
-- Recordings: real-teleop recordings (`out.json` from `test_pico_ik_send.py`) are converted to sim replay files with `convert_recording_to_sim.py` into `recordings/sim/`. `recordings/` is gitignored.
+- IK: `src/retargeting/arm_ik.py` is the real-robot dual-arm solver used by the GUI's PICO teleop (cleaned copy of the vendored `R1_A5_ArmIK`, caches to `scripts/GHand-R1-real/r1_a5_ik_xr_cache.pkl`); `src/retargeting/arm_ik_official.py` is the sim solver with elbow-reference guidance, used by `pico_sim_teleop.py` (CasADi + IPOPT, caches to `scripts/GHand-R1-sim/r1_a5_ik_cache.pkl` / `scripts/GHand-R1-sim/r1_a5_ik_casadi_cache.pkl*`); `r1_a5_ik.py` is the legacy Pinocchio damped least-squares solver that builds the model cache. The original scripts (`r1_a5_ik_official.py` in `scripts/GHand-R1-sim/`, `r1_a5_ik_xr.py` in `scripts/GHand-R1-real/`) are kept as reference. All solvers use `urdf/r1_a5.urdf` and need `source /opt/ros/humble/setup.bash` for their self-tests.
+- Regenerating assets (scripts in `scripts/GHand-R1-sim/`): `build_r1ghand_urdf.py` builds `urdf/R1Ghand.urdf` (hand mount transforms are constants at the top of the script: left xyz=(0,0,0) rpy=(0,1.5708,0), right xyz=(0,0,0) rpy=(0,-1.5708,3.14159)); `convert_to_usd.py` converts the URDF into USD; `build_r1ghand_mjcf.py` builds `mjcf/R1Ghand.xml`; `diagnose_usd.py` checks the USD scene. `usd/v2/R1Ghand.usda` is the shipped scene asset.
+- Recordings: the GUI's PICO teleop tab records real sessions to `recordings/real/pico_rec_*.jsonl`; `scripts/GHand-R1-sim/convert_recording_to_sim.py` converts single-JSON real recordings (`joint_names`/`frames`/`period`, e.g. an early `out.json`) into sim replay files under `recordings/sim/`. `recordings/` is gitignored.
 
 ## 7. Real-Robot Details
 
@@ -265,7 +271,7 @@ The GUI connects to the EtherCAT adapter (default `eno1`) for the hands and to t
 PICO 4 headset ──WiFi──> RoboticsServiceProcess (:63901)
                               │ stdout
                               ▼
-                     pico_dual_reader.py ──> /tmp/r1_pico_state.json
+                     src/pico/reader.py ──> /tmp/r1_pico_state.json
                               │
                               ▼
            control_r1ghand_gui_direct.py (Tkinter GUI)
@@ -289,19 +295,15 @@ PICO 4 headset ──WiFi──> RoboticsServiceProcess (:63901)
 
 ### 7.3 DDS Bridge
 
-`r1_arm_json_bridge` publishes `rt/lowcmd` at 500 Hz and subscribes `rt/lowstate`. On start it requests Unitree's Release motion-control service, which is required before lowcmd takes effect. `r1_dds_bridge.cpp` is the legacy alternative with a file-based protocol (`active=0|1` plus `joint_name=radians` lines); both are built by `build_r1_bridges.sh`.
+`r1_arm_json_bridge` publishes `rt/lowcmd` at 500 Hz and subscribes `rt/lowstate`. On start it requests Unitree's Release motion-control service, which is required before lowcmd takes effect. Built by `scripts/GHand-R1-real/build_r1_bridges.sh`.
 
 ### 7.4 Hands (EtherCAT)
 
-`hand_hardware.py` implements the dual-hand driver: one `pysoem.Master` opens the adapter (default `eno1`, selectable in the GUI and persisted to `config/r1ghand_hw.json`), left hand at slave index 0, right at slave index 1. Joint command mapping and hardware limits come from `config/hardware.yaml`.
+`scripts/GHand-R1-real/hand_hardware.py` implements the dual-hand driver: one `pysoem.Master` opens the adapter (default `eno1`, selectable in the GUI and persisted to `config/r1ghand_hw.json`), left hand at slave index 0, right at slave index 1. Joint command mapping and hardware limits come from `config/hardware.yaml`.
 
-### 7.5 Teaching and Auxiliary Bridges
+### 7.5 Auxiliary Bridges
 
-- `teach_drag.py` — switches the SHM channel to active=2 (limp), lets you drag the arms, records at 20 Hz and restores active=1. Output is replay-compatible.
-- `glove_state_bridge.py` — subscribes to the glove gateway's ROS2 topics (`/io_teleop/ghand5/joint_cmd_finger_left|right`) and writes `/tmp/r1_glove_state.json` for the GUI. Launch with `scripts/run_glove.sh` (§4.5).
-- `ros2_adaptive_grasp.py` — ROS2 adaptive-grasp bridge; needs `source /opt/ros/humble/setup.bash` and `source ~/rmg_ws/src/ghand-ros2/install/local_setup.bash`.
-- `test_tactile.py` — tactile readout demo, expects the GHand SDK at `~/GHand-Python-SDK-V2.0.2/src`.
-- `shm_monitor.py` — live viewer of the SHM segments.
+- `glove_state_bridge.py` — subscribes to the glove gateway's ROS2 topics (`/io_teleop/ghand5/joint_cmd_finger_left|right`) and writes `/tmp/r1_glove_state.json` for the GUI. Launch with `scripts/GHand-R1-real/run_glove.sh` (§4.5).
 
 ## 8. Config Files
 
@@ -333,21 +335,29 @@ The stock `EthercatClient` owns its `pysoem.Master` and targets slave 0 only. Th
 `ghand-io` is a ~700 MB external dependency and glove teleop is an optional feature. The repo therefore gitignores `external/` and documents the integration in §4.5; all other scenarios work without it.
 
 **9.5 How do I regenerate the USD/MJCF assets?**
-`build_r1ghand_urdf.py` → `convert_to_usd.py` (in the Isaac environment) → `usd/v2/R1Ghand.usda`; `build_r1ghand_mjcf.py` → `mjcf/R1Ghand.xml`. Old USD versions and recordings are gitignored by design.
+`scripts/GHand-R1-sim/build_r1ghand_urdf.py` → `scripts/GHand-R1-sim/convert_to_usd.py` (in the Isaac environment) → `usd/v2/R1Ghand.usda`; `scripts/GHand-R1-sim/build_r1ghand_mjcf.py` → `mjcf/R1Ghand.xml`. Old USD versions and recordings are gitignored by design.
 
-**9.6 What are the `.pkl` / `.casadi` files in `scripts/`?**
+**9.6 What are the `.pkl` / `.casadi` files in `scripts/GHand-R1-real/` / `scripts/GHand-R1-sim/`?**
 IK caches, generated on first solver run and gitignored. Delete freely; they rebuild automatically.
 
 ## 10. Code Style
 
-1. **Parameter decoupling** — no hard-coded absolute paths, IPs or magic numbers in source. Everything lives in `config/*.yaml` (shell scripts use `${VAR:-default}` environment patterns; the C++ bridges keep their protocol constants inline by design — the SHM layout is documented in §3.3/§7.2 and must stay in sync with `config/hardware.yaml`).
-2. **Config loading preamble** — scripts load configuration with the standard preamble:
+1. **Single responsibility** — one function does one thing and stays under 50 lines; longer functions are split into helpers.
+2. **Nesting** — at most 3 levels of nesting; deeper logic is extracted into functions.
+3. **Module structure** — modules are split by business domain and interact through function calls. Reusable logic lives in `src/` (each module independently importable and unit-testable); entry scripts in `scripts/GHand-R1-real/` (real robot) and `scripts/GHand-R1-sim/` (simulation) call into it. Original copies of migrated modules are kept in those folders as reference and are no longer imported.
+4. **Naming** — snake_case for functions/variables, PascalCase for classes, UPPER_CASE for constants; no meaningless names.
+5. **Formatting & comments** — 4-space indentation, line width ≤120, two blank lines between top-level functions. Comments explain only *why* (motivation, constraints, pitfalls), never restate what the code obviously does; docstrings summarize module/class purpose.
+6. **Entry isolation** — every script has an `if __name__ == "__main__":` guard so modules stay importable for tests.
+7. **Parameter decoupling** — no hard-coded absolute paths, IPs or magic numbers in source. Everything lives in `config/*.yaml` (shell scripts use `${VAR:-default}` environment patterns; the C++ bridges keep their protocol constants inline by design — the SHM layout is documented in §3.3/§7.2 and must stay in sync with `config/hardware.yaml`).
+8. **Per-iteration exception handling** — operations inside loops are wrapped in try/except so one bad frame/reading doesn't kill the loop.
+
+**Config loading preamble** — scripts load configuration with the standard preamble:
 
 ```python
 from pathlib import Path
 import sys
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]   # entry scripts live in scripts/GHand-R1-*/
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 from config import load_config
@@ -355,5 +365,4 @@ from config import load_config
 CONFIG = load_config()
 ```
 
-3. **Zero comments and docstrings** — source files contain no comments and no docstrings (shebangs are kept; user-facing strings, including Chinese UI labels, are preserved verbatim).
-4. **Style** — 4-space indentation, type annotations, `from __future__ import annotations`, and dual Python compatibility (3.10 with ROS2 Humble for the GUI, 3.11 in the Isaac Lab conda env for simulation).
+**Python compatibility** — type annotations, `from __future__ import annotations`, and dual Python compatibility (3.10 with ROS2 Humble for the GUI, 3.11 in the Isaac Lab conda env for simulation).

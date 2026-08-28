@@ -7,10 +7,10 @@ package:
   hw_config: config/r1ghand_hw.json
   recordings_real: recordings/real
   recordings_sim: recordings/sim
-  ik_cache: scripts/r1_a5_ik_cache.pkl
-  ik_casadi_cache: scripts/r1_a5_ik_casadi_cache.pkl
-  ik_xr_cache: scripts/r1_a5_ik_xr_cache.pkl
-  run_glove_sh: scripts/run_glove.sh
+  ik_cache: scripts/GHand-R1-sim/r1_a5_ik_cache.pkl
+  ik_casadi_cache: scripts/GHand-R1-sim/r1_a5_ik_casadi_cache.pkl
+  ik_xr_cache: scripts/GHand-R1-real/r1_a5_ik_xr_cache.pkl
+  run_glove_sh: scripts/GHand-R1-real/run_glove.sh
   run_pico_dual_bridge_sh: scripts/run_pico_dual_bridge.sh
 
 runtime:

@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-RECORDINGS_DIR = Path(__file__).resolve().parents[1] / "recordings/sim"
+RECORDINGS_DIR = Path(__file__).resolve().parents[2] / "recordings/sim"
 
 
 ARM10_NAMES = [
@@ -81,7 +81,7 @@ def _arm10_by_name(names: list[str], q: list[float]) -> list[float]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="out.json → 仿真回放 JSONL")
-    ap.add_argument("input", help="test_pico_ik_send.py 录制的 out.json")
+    ap.add_argument("input", help="实机录制 JSON（joint_names/frames/period 格式）")
     ap.add_argument("-o", "--output", help="输出 JSONL（默认 recordings/sim/<同名>.jsonl）")
     args = ap.parse_args()
 

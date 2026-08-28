@@ -177,7 +177,7 @@ def main():
     print(f"side={args.side}  ArUco={args.aruco} id={args.id}  边长={args.marker_len}m")
     print(f"SPACE=记录  Q=退出  R=重锁头部参考位  采满 {args.n_samples} 组自动求解")
     print("要求: 头部+腰部保持参考位(优先读 calib/head_ref.json，否则自动锁定；R 重锁并保存)、"
-          "标记离镜头 0.3~0.8m、平移≥2cm/旋转≥3°去重")
+          "标记刚性固定在夹爪上且离镜头 0.3~0.8m、平移≥2cm/旋转≥3°去重")
     print("=" * 62)
 
     def record_sample():

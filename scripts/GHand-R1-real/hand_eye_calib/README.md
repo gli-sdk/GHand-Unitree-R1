@@ -45,15 +45,18 @@ python3 calibrate_intrinsics.py --board 9 6 --square 0.03
 ## ② 手眼标定
 
 ```bash
-# 1) 打印 ArUco 标记（DICT_6X6_250, id=0），打印边长 8cm，贴硬板
+# 1) 打印 ArUco 标记（DICT_6X6_250, id=0），打印边长 8cm，贴硬板，再刚性固定
+#    到夹爪/腕上（求解假设 gripper2marker 恒定，标记必须随夹爪一起动，不能手拿）
 # 2) 把头部摆到你想用的观察位、腰部摆到常用朝向并保持（无需回零）。参考位
 #    （头 pitch/yaw + 腰 yaw）存于 calib/head_ref.json：可在 GUI「R1手臂」页顶部点
 #    「记住当前位为参考位」预先存好，脚本启动时自动读取；未存过则启动时自动锁定
 #    当前头/腰位置；按 R 可重新锁定并保存。偏离参考位 >0.03rad 会红字警告并标红
 #    记录；标定后头/腰跑偏，在 GUI 点「回参考位（头+腰）」即可一键复位
 # 3) 采集：拖夹爪摆位姿（覆盖作业空间，平移跨度 >10cm、旋转跨度 >30°），
-#    手拿标记在镜头前 0.3~0.8m，SPACE 记录，建议 15+ 组
-python3 capture_handeye_poses.py --side right --marker-len 0.08
+#    标记随夹爪一起动、朝向相机且离镜头 0.3~0.8m，SPACE 记录，建议 15+ 组；
+#    或加 --auto（和内参 --auto 同款体验）：夹爪停稳 + 与上一条记录平移≥5cm 或
+#    旋转≥15° + 标记质量/参考位合格时自动记录，采满 15 组自动退出
+python3 capture_handeye_poses.py --side right --marker-len 0.08 [--auto]
 
 # 4) 求解（多方法对比 PARK/TSAI/HORAUD/ANDREFF/DANIILIDIS，默认 PARK）
 python3 calibrate_handeye.py --side right
@@ -105,8 +108,10 @@ T_base2obj = T_cam2base @ T_cam2obj
   正运动学按躯干系（不含 waist_yaw）计算，采集期间转腰不影响求解本身；
   但使用结果时需左乘 T_waist 换算，因此采集期间保持腰部不动、使用时用
   「回参考位」恢复采集姿态最省心。
-- **夹爪 vs 标定板**：ArUco 标记是手拿着看的（eye-to-hand 的 "target" 是
-  相机视野中的标记），不是贴在夹爪上 —— 这和眼在手内不同。
+- **夹爪 vs 标定板**：ArUco 标记必须刚性固定在夹爪/腕上、随夹爪一起动 ——
+  求解模型假设 gripper2marker 恒定，标记与夹爪之间有任何相对运动都会让解失效
+  （一致性检验会打印大误差，但脚本不会拦截，仍会保存 cam2base）。「手拿标记」
+  只适用于阶段①内参标定的棋盘格（棋盘格不需要与机器人有任何固定关系）。
 - **臂的基准点**：FK 输出 wrist_roll_link 沿局部 X 偏移 0.20m（ik.yaml 的
   ee_offset_x）后的末端系，与官方 IK 约定一致（已用官方 casadi FK 交叉验证）。
 - 左右臂可分别标定（同一相机），`--side left|right`。

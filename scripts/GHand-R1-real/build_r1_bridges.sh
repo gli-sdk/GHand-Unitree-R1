@@ -22,7 +22,3 @@ LD_FLAGS=(-L"$LIB_DIR" -Wl,-rpath,"$LIB_DIR" "$SDK_LIB" -lddsc -lddscxx)
 g++ "${CXX_FLAGS[@]}" "$SCRIPT_DIR/r1_arm_json_bridge.cpp" \
     -o "$SCRIPT_DIR/r1_arm_json_bridge" "${LD_FLAGS[@]}"
 echo "[OK] r1_arm_json_bridge -> $SCRIPT_DIR/r1_arm_json_bridge"
-
-g++ "${CXX_FLAGS[@]}" "$SCRIPT_DIR/r1_dds_bridge.cpp" \
-    -o "$SCRIPT_DIR/r1_dds_bridge" "${LD_FLAGS[@]}"
-echo "[OK] r1_dds_bridge -> $SCRIPT_DIR/r1_dds_bridge"

@@ -8,7 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-PKG_ROOT = Path(__file__).resolve().parents[1]
+PKG_ROOT = Path(__file__).resolve().parents[2]
 
 
 LEFT_HAND_MOUNT_XYZ = (0.0, 0.0, 0.0)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from isaaclab.app import AppLauncher
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--usd", type=str,

@@ -11,7 +11,7 @@ from typing import Optional
 
 import pysoem
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 from config import load_config
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 # 诊断日志文件（与控制台无关）：GUI 以用户看不到输出的方式运行时，
 # WKC / 手身份 / UDP 等诊断行都会追加到这里，方便事后直接读文件分析。
-DIAG_LOG = Path(__file__).resolve().parents[1] / "ghand_diag.log"
+DIAG_LOG = Path(__file__).resolve().parents[2] / "ghand_diag.log"
 
 
 def _diag(msg: str) -> None:

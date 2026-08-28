@@ -3,7 +3,7 @@
 
 set -euo pipefail
 
-R1_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+R1_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GHAND_IO_ROOT="${R1_ROOT}/external/ghand-io"
 GATEWAY="${GHAND_IO_ROOT}/scripts/run_gateway.sh"
 GATEWAY_PORT="${GATEWAY_PORT:-8080}"
@@ -162,7 +162,7 @@ if [ -f /opt/ros/humble/setup.bash ]; then
   set -eu
 fi
 echo "[run_glove] 启动手套桥（→ /tmp/r1_glove_state.json）..."
-python3 "${R1_ROOT}/scripts/glove_state_bridge.py" &
+python3 "${R1_ROOT}/scripts/GHand-R1-real/glove_state_bridge.py" &
 bridge_pid=$!
 
 echo "[run_glove] 手套链路已启动。按 Ctrl+C 停止。"

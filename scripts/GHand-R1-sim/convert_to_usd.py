@@ -8,7 +8,7 @@ from pathlib import Path
 
 from isaaclab.app import AppLauncher
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 
 parser = argparse.ArgumentParser(description="Convert R1Ghand URDF to USD")
 parser.add_argument("--urdf", type=str,

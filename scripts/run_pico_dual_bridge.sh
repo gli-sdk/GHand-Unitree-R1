@@ -7,7 +7,7 @@ PICO_ROOT="${PICO_ROOT:-/opt/apps/roboticsservice}"
 CONSOLE_DEMO="$PICO_ROOT/ConsoleDemo"
 PICO_SDK_LIB="$PICO_ROOT/SDK/x64"
 PICO_SERVICE="$PICO_ROOT/RoboticsServiceProcess"
-BRIDGE="${SCRIPT_DIR}/pico_dual_reader.py"
+BRIDGE="${SCRIPT_DIR}/../src/pico/reader.py"
 PICO_PC_IP="${PICO_PC_IP:-192.168.1.184}"
 PICO_SERVICE_PORT="${PICO_SERVICE_PORT:-63901}"
 
@@ -39,7 +39,7 @@ if [[ ! -f "$PICO_SDK_LIB/libPXREARobotSDK.so" ]]; then
     exit 1
 fi
 if [[ ! -f "$BRIDGE" ]]; then
-    echo "[ERROR] pico_dual_reader.py not found: $BRIDGE" >&2
+    echo "[ERROR] Pico reader not found: $BRIDGE" >&2
     exit 1
 fi
 

@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 import copy
 import sys
 
-PKG = Path(__file__).resolve().parents[1]
+PKG = Path(__file__).resolve().parents[2]
 
 def _tag(elem):
     return elem.tag.split('}')[-1] if '}' in elem.tag else elem.tag

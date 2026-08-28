@@ -28,7 +28,7 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+PACKAGE_ROOT = Path(__file__).resolve().parents[3]
 URDF_FILE = PACKAGE_ROOT / "urdf" / "r1_a5.urdf"
 
 # config/ik.yaml: wrist_roll_link 沿局部 X 到手掌参考点（末端）的偏移

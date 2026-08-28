@@ -41,30 +41,36 @@ R1Ghand/
 │   ├── assets.yaml             # 关节名表、场景摆放
 │   ├── r1_poses.yaml           # 位姿数据（原样保留，由加载器加载）
 │   └── r1ghand_hw.json         # GUI 运行时写入的网卡选择持久化
+├── src/                        # 可复用模块，可独立 import/单元测试
+│   ├── pico/
+│   │   └── reader.py           # PICO ConsoleDemo 输出 → 状态 JSON（实机遥操）
+│   └── retargeting/
+│       ├── arm_ik.py           # 实机 IK（清洗后的 R1_A5_ArmIK，xr 缓存）
+│       ├── pico_mapping.py     # Pico → 双臂 IK 封装（GUI 遥操求解器）
+│       └── arm_ik_official.py  # CasADi+IPOPT IK，含肘部引导（仿真遥操）
 ├── scripts/
-│   ├── run_r1ghand.py          # Isaac Lab 仿真入口（--mode gui）
-│   ├── control_r1ghand_gui_direct.py   # 实机遥操 GUI（Tkinter）
-│   ├── control_r1ghand_gui.py          # 旧版 GUI（仅路径级解耦）
-│   ├── pico_dual_reader.py     # ConsoleDemo 输出 → /tmp/r1_pico_state.json
-│   ├── pico_sim_teleop.py      # Pico 状态 → 仿真控制 JSON，支持录制回放
-│   ├── run_pico_dual_bridge.sh # 启动 PICO PC 服务 + 读取器（环境变量配置）
-│   ├── hand_hardware.py        # pysoem EtherCAT 驱动，双 GHand5 共享 master
-│   ├── r1_arm_json_bridge.cpp  # C++ SHM ↔ DDS 桥（真机，随仓库提供源码）
-│   ├── r1_dds_bridge.cpp       # 旧版基于文件的 DDS 桥（备选）
-│   ├── build_r1_bridges.sh     # 用 unitree_sdk2 编译两个 C++ 桥
-│   ├── sdk_slave_index.patch   # GHand-Python-SDK 补丁（双手支持）
-│   ├── r1_a5_ik.py             # Pinocchio 阻尼最小二乘 IK（pickle 缓存）
-│   ├── r1_a5_ik_official.py    # CasADi + IPOPT IK
-│   ├── r1_a5_ik_xr.py          # 随仓库提供的官方 R1_A5_ArmIK（GUI 求解器）
-│   ├── teach_drag.py           # 经 SHM active=2 示教拖动（零力模式）
-│   ├── glove_state_bridge.py   # 手套网关 ROS2 话题 → /tmp/r1_glove_state.json
-│   ├── run_glove.sh            # 可选手套网关 + 桥启动脚本
-│   ├── ros2_adaptive_grasp.py  # ROS2 自适应抓取服务桥
-│   ├── build_r1ghand_urdf.py   # 重新生成 urdf/R1Ghand.urdf
-│   ├── build_r1ghand_mjcf.py   # 重新生成 mjcf/R1Ghand.xml
-│   ├── convert_to_usd.py       # URDF → USD 转换
-│   ├── convert_recording_to_sim.py  # 实机录制 → 仿真回放 JSONL
-│   └── ...                     # test_*/diagnose_*/monitor 辅助工具
+│   ├── GHand-R1-real/                # 实机案例
+│   │   ├── control_r1ghand_gui_direct.py   # 实机遥操 GUI（Tkinter）
+│   │   ├── hand_hardware.py          # pysoem EtherCAT 驱动，双 GHand5 共享 master
+│   │   ├── glove_state_bridge.py     # 手套网关 ROS2 话题 → /tmp/r1_glove_state.json
+│   │   ├── run_glove.sh              # 可选手套网关 + 桥启动脚本
+│   │   ├── r1_arm_json_bridge.cpp    # C++ SHM ↔ DDS 桥（真机，随仓库提供源码）
+│   │   ├── build_r1_bridges.sh       # 用 unitree_sdk2 编译 C++ 桥
+│   │   ├── sdk_slave_index.patch     # GHand-Python-SDK 补丁（双手支持）
+│   │   ├── r1_a5_ik_xr.py            # 随仓库提供的官方 R1_A5_ArmIK 原脚本；清洗版在 src/retargeting/arm_ik.py
+│   │   ├── pico_dual_reader.py       # src/pico/reader.py 的原脚本（保留）
+│   │   └── hand_eye_calib/           # 手眼标定工具集（眼在手外）
+│   ├── GHand-R1-sim/                 # 仿真案例
+│   │   ├── run_r1ghand.py            # Isaac Lab 仿真入口（--mode gui）
+│   │   ├── pico_sim_teleop.py        # Pico 状态 → 仿真控制 JSON，支持录制回放
+│   │   ├── r1_a5_ik.py               # Pinocchio 阻尼最小二乘 IK（pickle 缓存）
+│   │   ├── r1_a5_ik_official.py      # 原脚本；逻辑已并入 src/retargeting/arm_ik_official.py
+│   │   ├── build_r1ghand_urdf.py     # 重新生成 urdf/R1Ghand.urdf
+│   │   ├── build_r1ghand_mjcf.py     # 重新生成 mjcf/R1Ghand.xml
+│   │   ├── convert_to_usd.py         # URDF → USD 转换
+│   │   ├── convert_recording_to_sim.py  # 实机录制 → 仿真回放 JSONL
+│   │   └── diagnose_usd.py           # USD 资源诊断
+│   └── run_pico_dual_bridge.sh       # 共用启动器：PICO PC 服务 + 读取器
 ├── meshes/                     # R1 与 GHand5 的 STL 网格
 ├── mjcf/                       # r1_upper.xml、R1Ghand.xml、手部 MJCF 源文件
 ├── urdf/                       # R1Ghand.urdf、ghand5_*.urdf、r1_a5.urdf + 网格
@@ -158,17 +164,17 @@ cd ~/unitree_sdk2 && mkdir -p build && cd build && cmake .. && make
 然后用本仓库脚本编译两个桥：
 
 ```bash
-~/R1Ghand/scripts/build_r1_bridges.sh          # 默认使用 ~/unitree_sdk2
+~/R1Ghand/scripts/GHand-R1-real/build_r1_bridges.sh          # 默认使用 ~/unitree_sdk2
 ```
 
-脚本可传入 SDK 根目录参数。二进制输出到 `scripts/`，已 gitignore。
+脚本可传入 SDK 根目录参数。二进制输出到 `scripts/GHand-R1-real/`，已 gitignore。
 
 ### 4.3 GHand-Python-SDK + 双手补丁
 
 ```bash
 git clone https://gitee.com/glitech/GHand-Python-SDK.git ~/GHand-Python-SDK
 pip install pysoem
-cd ~/GHand-Python-SDK && patch -p1 < ~/R1Ghand/scripts/sdk_slave_index.patch
+cd ~/GHand-Python-SDK && patch -p1 < ~/R1Ghand/scripts/GHand-R1-real/sdk_slave_index.patch
 ```
 
 补丁为 SDK 的 `EthercatClient` 增加 `slave_index` 与 `shared_master` 参数，使两只手可共享同一总线（见 FAQ §9.3）。
@@ -187,15 +193,15 @@ PICO 4 头显遥操需要将 PICO 机器人服务安装于 `/opt/apps/roboticsse
 
 ### 4.5 手套网关（可选）
 
-数据手套遥操依赖 `ghand-io` 网关，该外部依赖体积大，**不随仓库分发**（`external/ghand-io`，已 gitignore）。如已获取网关，放入 `external/ghand-io` 后运行 `scripts/run_glove.sh` 即可：脚本启动网关（端口 8080，可用 `GATEWAY_PORT` 覆盖）、选择 `ghand5` 映射并运行 `glove_state_bridge.py`，将手套 ROS2 话题转发到 `/tmp/r1_glove_state.json`。
+数据手套遥操依赖 `ghand-io` 网关，该外部依赖体积大，**不随仓库分发**（`external/ghand-io`，已 gitignore）。如已获取网关，放入 `external/ghand-io` 后运行 `scripts/GHand-R1-real/run_glove.sh` 即可：脚本启动网关（端口 8080，可用 `GATEWAY_PORT` 覆盖）、选择 `ghand5` 映射并运行 `glove_state_bridge.py`，将手套 ROS2 话题转发到 `/tmp/r1_glove_state.json`。
 
 ### 4.6 随仓库提供的资源出处
 
 以下文件复制自宇树官方开源仓库，随仓库提供以保证自包含：
 
-- `urdf/r1_a5.urdf`（连同 `urdf/meshes/` 下其引用的 14 个网格）原样复制自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)——宇树官方的 XR/VR 遥操作项目。**无需克隆 xr_teleoperate**：模型已随仓库内置。两个 IK 脚本通过 `config/paths.yaml` 中的 `ik_urdf` 加载它来计算 R1 A5 手臂运动学，供遥操使用：`r1_a5_ik.py`（Pinocchio）与 `r1_a5_ik_official.py`（CasADi）。仅当需要修改机器人模型或查阅原始工程时才需访问官方仓库。
-- `scripts/r1_a5_ik_xr.py` 改编自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate) 的 `teleop/robot_control/robot_arm_ik.py`——官方 `R1_A5_ArmIK` 双臂解算器（CasADi + IPOPT、URDF 关节限位、加权滑动平均滤波）。上游的 `pinocchio.casadi` 符号正运动学已替换为等价纯 CasADi 实现（与 Pinocchio 对比验证误差 1e-15），以适配 ROS Humble 的 Pinocchio 构建。实机 GUI 的 PICO 遥操即使用该求解器。
-- `scripts/r1_arm_json_bridge.cpp` 来自 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)（`example/r1/high_level`）——宇树官方实机运动控制 SDK（该 SDK 需要克隆并编译，见 §4.2）。
+- `urdf/r1_a5.urdf`（连同 `urdf/meshes/` 下其引用的 14 个网格）原样复制自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)——宇树官方的 XR/VR 遥操作项目。**无需克隆 xr_teleoperate**：模型已随仓库内置。遥操 IK 模块通过 `config/paths.yaml` 中的 `ik_urdf` 加载它来计算 R1 A5 手臂运动学：`src/retargeting/arm_ik.py`（实机求解器）与 `src/retargeting/arm_ik_official.py`（仿真求解器，CasADi）；原脚本 `r1_a5_ik.py`（Pinocchio，缓存生成器）与 `r1_a5_ik_official.py`（CasADi）保留在 `scripts/GHand-R1-sim/`。仅当需要修改机器人模型或查阅原始工程时才需访问官方仓库。
+- `scripts/GHand-R1-real/r1_a5_ik_xr.py` 改编自 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate) 的 `teleop/robot_control/robot_arm_ik.py`——官方 `R1_A5_ArmIK` 双臂解算器（CasADi + IPOPT、URDF 关节限位、加权滑动平均滤波）。上游的 `pinocchio.casadi` 符号正运动学已替换为等价纯 CasADi 实现（与 Pinocchio 对比验证误差 1e-15），以适配 ROS Humble 的 Pinocchio 构建。该求解器的清洗版位于 `src/retargeting/arm_ik.py`（配 `pico_mapping.py` 封装），实机 GUI 的 PICO 遥操即使用它；原脚本保留在 `scripts/GHand-R1-real/`。
+- `scripts/GHand-R1-real/r1_arm_json_bridge.cpp` 来自 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)（`example/r1/high_level`）——宇树官方实机运动控制 SDK（该 SDK 需要克隆并编译，见 §4.2）。
 
 版权归原作者所有。
 
@@ -207,7 +213,7 @@ PICO 4 头显遥操需要将 PICO 机器人服务安装于 `/opt/apps/roboticsse
 
 ```bash
 conda activate isaaclab_stable
-python ~/R1Ghand/scripts/run_r1ghand.py --mode gui
+python ~/R1Ghand/scripts/GHand-R1-sim/run_r1ghand.py --mode gui
 ```
 
 终端 2 —— PICO 桥（前置条件见 §4.4）：
@@ -220,7 +226,7 @@ cd ~/R1Ghand/scripts && ./run_pico_dual_bridge.sh
 
 ```bash
 source /opt/ros/humble/setup.bash
-python3 ~/R1Ghand/scripts/pico_sim_teleop.py
+python3 ~/R1Ghand/scripts/GHand-R1-sim/pico_sim_teleop.py
 ```
 
 ### 5.2 实机遥操（R1 A5 真机）
@@ -236,7 +242,7 @@ cd ~/R1Ghand/scripts && ./run_pico_dual_bridge.sh
 终端 2 —— SHM ↔ DDS 桥（网卡名请替换为你机器上的，见 FAQ §9.2）：
 
 ```bash
-cd ~/R1Ghand/scripts
+cd ~/R1Ghand/scripts/GHand-R1-real
 LD_LIBRARY_PATH=~/unitree_sdk2/thirdparty/lib/x86_64 ./r1_arm_json_bridge enx00e01b262837
 ```
 
@@ -244,7 +250,7 @@ LD_LIBRARY_PATH=~/unitree_sdk2/thirdparty/lib/x86_64 ./r1_arm_json_bridge enx00e
 
 ```bash
 source /opt/ros/humble/setup.bash
-python3 ~/R1Ghand/scripts/control_r1ghand_gui_direct.py
+python3 ~/R1Ghand/scripts/GHand-R1-real/control_r1ghand_gui_direct.py
 ```
 
 GUI 通过 EtherCAT 网卡（默认 `eno1`）连接双手、通过共享内存连接双臂。在 GUI 中启用 PICO 输入后机器人即跟随头显。
@@ -253,9 +259,9 @@ GUI 通过 EtherCAT 网卡（默认 `eno1`）连接双手、通过共享内存�
 
 - `run_r1ghand.py --mode gui` 运行 240 Hz 物理循环（Isaac Sim 5.1.0 / Isaac Lab 2.3.2），全部关节采用位置 PID 驱动。刚度/阻尼、摩擦、DIP 耦合（0.67）、桌面与抓取参数均在 `config/physics.yaml`。
 - 控制交互采用文件 IPC：`tmp/r1ghand_control.json`（输入）与 `tmp/r1ghand_state.json`（输出），原子写入（`.tmp` + `os.replace`）。`pico_sim_teleop.py` 读取 `/tmp/r1_pico_state.json` 并写控制文件，同时支持录制回放。
-- IK：`r1_a5_ik.py` 为 Pinocchio 阻尼最小二乘求解器（首次运行缓存至 `scripts/r1_a5_ik_cache.pkl`）；`r1_a5_ik_official.py` 使用 CasADi + IPOPT（缓存至 `scripts/r1_a5_ik_casadi_cache.pkl*`）；`r1_a5_ik_xr.py` 为随仓库提供的官方 `R1_A5_ArmIK` 双臂解算器（缓存至 `scripts/r1_a5_ik_xr_cache.pkl`），实机 GUI 的 PICO 遥操即使用它。前两个 IK 脚本保留给仿真/录制。三者均使用 `urdf/r1_a5.urdf`，自测需先 `source /opt/ros/humble/setup.bash`。
-- 资源重新生成：`build_r1ghand_urdf.py` 生成 `urdf/R1Ghand.urdf`（手部挂载变换为脚本顶部的常量：左手 xyz=(0,0,0) rpy=(0,1.5708,0)，右手 xyz=(0,0,0) rpy=(0,-1.5708,3.14159)）；`convert_to_usd.py` 将 URDF 转为 USD；`build_r1ghand_mjcf.py` 生成 `mjcf/R1Ghand.xml`；`diagnose_usd.py` 检查 USD 场景。随仓库发布的场景资源为 `usd/v2/R1Ghand.usda`。
-- 录制：实机录制（`test_pico_ik_send.py` 输出的 `out.json`）经 `convert_recording_to_sim.py` 转换为仿真回放文件存入 `recordings/sim/`。`recordings/` 已 gitignore。
+- IK：`src/retargeting/arm_ik.py` 为实机双臂求解器（随仓库提供的 `R1_A5_ArmIK` 清洗版，缓存至 `scripts/GHand-R1-real/r1_a5_ik_xr_cache.pkl`），GUI 的 PICO 遥操即使用它；`src/retargeting/arm_ik_official.py` 为仿真求解器（含肘部参考引导，CasADi + IPOPT，缓存至 `scripts/GHand-R1-sim/r1_a5_ik_cache.pkl` / `scripts/GHand-R1-sim/r1_a5_ik_casadi_cache.pkl*`），`pico_sim_teleop.py` 使用它；`r1_a5_ik.py` 为旧版 Pinocchio 阻尼最小二乘求解器，负责生成模型缓存。原脚本（`r1_a5_ik_official.py` 在 `scripts/GHand-R1-sim/`、`r1_a5_ik_xr.py` 在 `scripts/GHand-R1-real/`）保留作参考。各求解器均使用 `urdf/r1_a5.urdf`，自测需先 `source /opt/ros/humble/setup.bash`。
+- 资源重新生成（脚本在 `scripts/GHand-R1-sim/`）：`build_r1ghand_urdf.py` 生成 `urdf/R1Ghand.urdf`（手部挂载变换为脚本顶部的常量：左手 xyz=(0,0,0) rpy=(0,1.5708,0)，右手 xyz=(0,0,0) rpy=(0,-1.5708,3.14159)）；`convert_to_usd.py` 将 URDF 转为 USD；`build_r1ghand_mjcf.py` 生成 `mjcf/R1Ghand.xml`；`diagnose_usd.py` 检查 USD 场景。随仓库发布的场景资源为 `usd/v2/R1Ghand.usda`。
+- 录制：GUI「PICO 遥操作」页支持实机录制，写出 `recordings/real/pico_rec_*.jsonl`；`scripts/GHand-R1-sim/convert_recording_to_sim.py` 将单 JSON 格式的实机录制（`joint_names`/`frames`/`period`，如早期 `out.json`）转换为仿真回放文件存入 `recordings/sim/`。`recordings/` 已 gitignore。
 
 ## 7. 实机详细说明
 
@@ -265,7 +271,7 @@ GUI 通过 EtherCAT 网卡（默认 `eno1`）连接双手、通过共享内存�
 PICO 4 头显 ──WiFi──> RoboticsServiceProcess (:63901)
                               │ stdout
                               ▼
-                     pico_dual_reader.py ──> /tmp/r1_pico_state.json
+                     src/pico/reader.py ──> /tmp/r1_pico_state.json
                               │
                               ▼
            control_r1ghand_gui_direct.py（Tkinter GUI）
@@ -289,19 +295,15 @@ PICO 4 头显 ──WiFi──> RoboticsServiceProcess (:63901)
 
 ### 7.3 DDS 桥
 
-`r1_arm_json_bridge` 以 500 Hz 发布 `rt/lowcmd`、订阅 `rt/lowstate`，启动时请求宇树 Release 运动控制服务——该服务调用是 lowcmd 生效的前提。`r1_dds_bridge.cpp` 为旧版备选方案，采用文件协议（`active=0|1` + `joint_name=radians` 行）；两者均由 `build_r1_bridges.sh` 编译。
+`r1_arm_json_bridge` 以 500 Hz 发布 `rt/lowcmd`、订阅 `rt/lowstate`，启动时请求宇树 Release 运动控制服务——该服务调用是 lowcmd 生效的前提。由 `scripts/GHand-R1-real/build_r1_bridges.sh` 编译。
 
 ### 7.4 手部（EtherCAT）
 
-`hand_hardware.py` 实现双手驱动：单个 `pysoem.Master` 打开网卡（默认 `eno1`，可在 GUI 中选择并持久化到 `config/r1ghand_hw.json`），左手从站索引 0、右手从站索引 1。关节指令映射与硬件限位来自 `config/hardware.yaml`。
+`scripts/GHand-R1-real/hand_hardware.py` 实现双手驱动：单个 `pysoem.Master` 打开网卡（默认 `eno1`，可在 GUI 中选择并持久化到 `config/r1ghand_hw.json`），左手从站索引 0、右手从站索引 1。关节指令映射与硬件限位来自 `config/hardware.yaml`。
 
-### 7.5 示教与辅助桥
+### 7.5 辅助桥
 
-- `teach_drag.py` —— 将 SHM 通道切到 active=2（零力），拖动双臂示教，20 Hz 录制后恢复 active=1。输出与回放格式兼容。
-- `glove_state_bridge.py` —— 订阅手套网关 ROS2 话题（`/io_teleop/ghand5/joint_cmd_finger_left|right`），写 `/tmp/r1_glove_state.json` 供 GUI 使用。用 `scripts/run_glove.sh` 启动（§4.5）。
-- `ros2_adaptive_grasp.py` —— ROS2 自适应抓取桥；需 `source /opt/ros/humble/setup.bash` 及 `source ~/rmg_ws/src/ghand-ros2/install/local_setup.bash`。
-- `test_tactile.py` —— 触觉传感器读取示例，期望 GHand SDK 位于 `~/GHand-Python-SDK-V2.0.2/src`。
-- `shm_monitor.py` —— SHM 段实时监视器。
+- `glove_state_bridge.py` —— 订阅手套网关 ROS2 话题（`/io_teleop/ghand5/joint_cmd_finger_left|right`），写 `/tmp/r1_glove_state.json` 供 GUI 使用。用 `scripts/GHand-R1-real/run_glove.sh` 启动（§4.5）。
 
 ## 8. 配置文件说明
 
@@ -333,21 +335,29 @@ PICO 4 头显 ──WiFi──> RoboticsServiceProcess (:63901)
 `ghand-io` 是约 700 MB 的外部依赖，且手套遥操为可选功能。仓库因此 gitignore 了 `external/`，并在 §4.5 说明集成方式；其余场景均不依赖它。
 
 **9.5 如何重新生成 USD/MJCF 资源？**
-`build_r1ghand_urdf.py` → `convert_to_usd.py`（在 Isaac 环境中运行）→ `usd/v2/R1Ghand.usda`；`build_r1ghand_mjcf.py` → `mjcf/R1Ghand.xml`。旧版 USD 与录制数据按设计不入库。
+`scripts/GHand-R1-sim/build_r1ghand_urdf.py` → `scripts/GHand-R1-sim/convert_to_usd.py`（在 Isaac 环境中运行）→ `usd/v2/R1Ghand.usda`；`scripts/GHand-R1-sim/build_r1ghand_mjcf.py` → `mjcf/R1Ghand.xml`。旧版 USD 与录制数据按设计不入库。
 
-**9.6 `scripts/` 里的 `.pkl` / `.casadi` 是什么？**
+**9.6 `scripts/GHand-R1-real/` / `scripts/GHand-R1-sim/` 里的 `.pkl` / `.casadi` 是什么？**
 IK 缓存，首次求解时自动生成，已 gitignore，可随意删除，会自动重建。
 
 ## 10. 代码规范
 
-1. **参数解耦** —— 源码中不出现硬编码绝对路径、IP 与魔法数字，全部集中在 `config/*.yaml`（shell 脚本使用 `${VAR:-default}` 环境变量模式；C++ 桥按设计保留协议常量内联——SHM 布局已在 §3.3/§7.2 文档化，须与 `config/hardware.yaml` 保持同步）。
-2. **配置加载前置** —— 脚本统一使用标准前置代码加载配置：
+1. **单一职责** —— 一个函数只做一件事，控制在 50 行以内；更长的函数拆分为辅助函数。
+2. **嵌套** —— 嵌套不超过 3 层；更深的逻辑提取为函数。
+3. **模块结构** —— 模块按业务域拆分，模块间通过函数调用交互。可复用逻辑放在 `src/`（每个模块可独立 import 与单元测试）；入口脚本位于 `scripts/GHand-R1-real/`（实机）与 `scripts/GHand-R1-sim/`（仿真），调用可复用逻辑。已迁移模块的原脚本保留在对应文件夹作参考，不再被引用。
+4. **命名** —— 函数/变量用 snake_case，类用 PascalCase，常量用 UPPER_CASE；禁止无意义变量名。
+5. **格式与注释** —— 4 空格缩进、行宽 ≤120、顶层函数之间空两行。注释只写为什么（动机、约束、坑），不写显而易见的代码做什么；docstring 用于概述模块/类用途。
+6. **入口隔离** —— 每个脚本都有 `if __name__ == "__main__":` 入口守卫，保证模块可被测试导入。
+7. **参数解耦** —— 源码中不出现硬编码绝对路径、IP 与魔法数字，全部集中在 `config/*.yaml`（shell 脚本使用 `${VAR:-default}` 环境变量模式；C++ 桥按设计保留协议常量内联——SHM 布局已在 §3.3/§7.2 文档化，须与 `config/hardware.yaml` 保持同步）。
+8. **循环内异常捕获** —— 循环内的操作包裹 try/except，单帧/单次读数失败不中断整个循环。
+
+**配置加载前置** —— 脚本统一使用标准前置代码加载配置：
 
 ```python
 from pathlib import Path
 import sys
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]   # 入口脚本位于 scripts/GHand-R1-*/
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 from config import load_config
@@ -355,5 +365,4 @@ from config import load_config
 CONFIG = load_config()
 ```
 
-3. **零注释零 docstring** —— 源码不含任何注释与 docstring（保留 shebang；面向用户的字符串字面量——包括中文界面文案——原样保留）。
-4. **代码风格** —— 4 空格缩进、类型注解、`from __future__ import annotations`，并保持双 Python 兼容（GUI 用 ROS2 Humble 的 3.10，仿真用 Isaac Lab conda 环境的 3.11）。
+**Python 兼容** —— 类型注解、`from __future__ import annotations`，并保持双 Python 兼容（GUI 用 ROS2 Humble 的 3.10，仿真用 Isaac Lab conda 环境的 3.11）。

@@ -25,7 +25,7 @@ from tkinter import ttk
 import yaml
 import xml.etree.ElementTree as ET
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 from config import load_config
@@ -33,11 +33,11 @@ CONFIG = load_config()
 
 
 try:
-    from r1_a5_ik_xr import PicoR1DualArmIK
+    from src.retargeting.pico_mapping import PicoR1DualArmIK
     _HAS_IK = True
 except ImportError:
     _HAS_IK = False
-    print("[GUI] WARNING: r1_a5_ik_xr not available, Pico teleop will use incremental joint mapping")
+    print("[GUI] WARNING: src.retargeting.pico_mapping not available, Pico teleop will use incremental joint mapping")
 
 
 try:
@@ -60,10 +60,6 @@ def _diag(msg: str) -> None:
 
 PICO_BOTH_ARM_DELAY = CONFIG.teleop.pico.both_arm_delay
 
-CONTROL_FILE = CONFIG.paths.runtime.control_file
-STATE_FILE = CONFIG.paths.runtime.state_file
-OBJ_CTRL_FILE = CONFIG.paths.runtime.object_control_file
-OBJ_STATE_FILE = CONFIG.paths.runtime.object_state_file
 CONFIG_FILE = CONFIG.paths.package.poses_yaml
 URDF_FILE = CONFIG.paths.package.urdf
 PICO_STATE_FILE = CONFIG.paths.pico.state_file
@@ -593,25 +589,6 @@ def load_joint_limits(urdf_path: Path) -> dict[str, tuple[float, float]]:
     return limits
 
 
-def read_ctrl() -> dict:
-    try:
-        if CONTROL_FILE.is_file():
-            with CONTROL_FILE.open("r", encoding="utf-8") as f:
-                return json.load(f)
-    except Exception:
-        pass
-    return {}
-
-
-def write_ctrl(data: dict) -> None:
-    tmp = CONTROL_FILE.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    try:
-        os.chmod(tmp, 0o666)
-    except Exception:
-        pass
-    os.replace(tmp, CONTROL_FILE)
 
 
 class R1GHandDirectGUI:
@@ -639,15 +616,8 @@ class R1GHandDirectGUI:
 
 
         self.arm_sync_enabled = False
-        self.hand_teleport = False
         self.hand_hw_enabled = False
         self._last_dragged_arm_joint: str | None = None
-
-
-        self._teach_active = False
-        self._teach_recording: list[list[float]] = []
-        self._teach_timer_id: str | None = None
-        self._playback_file: str | None = None
 
 
         self._pico_ctrl = PicoTeleopController()
@@ -739,11 +709,6 @@ class R1GHandDirectGUI:
         ]
 
 
-        self.sim_vel_arm = 0.10
-        self.sim_vel_hand = 0.08
-
-
-        self.real_arm_speed = 0.5
 
 
         self._video_cfg = _load_video_config()
@@ -784,8 +749,6 @@ class R1GHandDirectGUI:
                                        self._page_canvas.yview_scroll(3, "units"))
 
         self._build_ui()
-        self._sync_from_sim()
-        self._poll_sim_feedback()
 
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -836,37 +799,6 @@ class R1GHandDirectGUI:
         self.root.destroy()
 
 
-    def _publish_sim_targets(self):
-
-        ctrl = read_ctrl()
-        dof_map = ctrl.get("dof_name_map", {})
-
-
-        if not hasattr(self, '_debug_dof_checked'):
-            self._debug_dof_checked = True
-            for wrist_name in ["left_wrist_roll_joint", "right_wrist_roll_joint"]:
-                idx = dof_map.get(wrist_name)
-                has_target = wrist_name in self.targets
-                print(f"[GUI DEBUG] dof_map['{wrist_name}'] = {idx}, "
-                      f"in self.targets = {has_target}, "
-                      f"total dof_map entries = {len(dof_map)}")
-            print(f"[GUI DEBUG] DOF map keys (wrist-related): "
-                  f"{[(k,v) for k,v in dof_map.items() if 'wrist' in k]}")
-
-        jt = {}
-        for name, rad in self.targets.items():
-            if name in dof_map:
-                jt[str(dof_map[name])] = rad
-        ctrl["joint_targets_by_index"] = jt
-        ctrl["ros2_vel_limit_arm"] = self.sim_vel_arm
-        ctrl["ros2_vel_limit_hand"] = self.sim_vel_hand
-        ctrl["arm_real_speed"] = self.real_arm_speed
-        ctrl["arm_sync_enabled"] = self.arm_sync_enabled
-        ctrl["hand_teleport"] = self.hand_teleport
-        ctrl["mode"] = "manual"
-        write_ctrl(ctrl)
-
-
     def _on_slider(self, name: str):
         if self._programmatic or self._grip_updating:
             return
@@ -883,7 +815,6 @@ class R1GHandDirectGUI:
         self.grip_right_var.set(0.0)
         self.grip_right_label_var.set("R:0%")
         self._programmatic = False
-        self._publish_sim_targets()
 
         if self.arm_sync_enabled and name in R1_SDK_JOINT_NAMES:
             write_arm_shm(name, val)
@@ -958,7 +889,6 @@ class R1GHandDirectGUI:
                 self._slider_base[name] = v
         finally:
             self._programmatic = False
-        self._publish_sim_targets()
         w_txt = f" w={math.degrees(w):+.1f}°" if w is not None else ""
         self._set_head_ref_status(
             f"已命令回参考位 p={math.degrees(p):+.1f}° y={math.degrees(y):+.1f}°{w_txt}",
@@ -982,7 +912,6 @@ class R1GHandDirectGUI:
                 self._anchor_grip_base(RIGHT_CURL_JOINTS)
             self._last_grip_right = grip
             self._apply_grip(grip, RIGHT_CURL_JOINTS)
-        self._publish_sim_targets()
         self._schedule_hw_full_sync()
 
     def _anchor_grip_base(self, joint_list):
@@ -1013,206 +942,8 @@ class R1GHandDirectGUI:
             self._grip_updating = False
 
 
-    _ARM10 = [j for j in R1_SDK_JOINT_NAMES if "shoulder" in j or "elbow" in j or "wrist" in j]
-
-    def _run_demo(self):
-        if not self.arm_sync_enabled:
-            print("[DEMO] Please enable '同步真机 R1' first!")
-            return
-        self._demo_btn.config(state=tk.DISABLED, text="运行中...")
-
-        self._demo_saved = {n: self.targets.get(n, 0.0) for n in self._ARM10}
-        print(f"[DEMO] Saved {len(self._demo_saved)} current positions")
-
-        self._demo_elbow_bend()
-
-
-    def _demo_elbow_bend(self):
-        tgt = dict(self._demo_saved)
-        delta = 0.5
-        tgt["left_elbow_joint"]  = self._demo_saved["left_elbow_joint"]  - delta
-        tgt["right_elbow_joint"] = self._demo_saved["right_elbow_joint"] - delta
-        self._demo_elbow_pose = dict(tgt)
-        self._demo_smooth(self._demo_saved, tgt, "Phase 1: bend elbows", self._demo_wrist_rot)
-
-
-    def _demo_wrist_rot(self):
-        tgt = dict(self._demo_elbow_pose)
-        delta = 0.4
-        tgt["left_wrist_roll_joint"]  = self._demo_saved["left_wrist_roll_joint"]  + delta
-        tgt["right_wrist_roll_joint"] = self._demo_saved["right_wrist_roll_joint"] - delta
-        self._demo_wrist_pose = dict(tgt)
-        self._demo_smooth(self._demo_elbow_pose, tgt, "Phase 2: rotate wrists", self._demo_grasp)
-
-
-    def _demo_grasp(self):
-        self._apply_preset(None, "grasp", "grasp")
-        print("[DEMO] Phase 3: hands grasp")
-        self.root.after(2000, self._demo_open)
-
-
-    def _demo_open(self):
-        self._apply_preset(None, "open", "open")
-        print("[DEMO] Phase 4: hands open")
-        self.root.after(1000, self._demo_wrist_back)
-
-
-    def _demo_wrist_back(self):
-        self._demo_smooth(self._demo_wrist_pose, self._demo_elbow_pose,
-                          "Phase 5: wrists back", self._demo_elbow_back)
-
-
-    def _demo_elbow_back(self):
-        self._demo_smooth(self._demo_elbow_pose, self._demo_saved,
-                          "Phase 6: elbows back",
-                          self._demo_done)
-
-    def _demo_done(self):
-
-        real_q = read_arm_shm_state()
-        if real_q:
-            for name, rad in real_q.items():
-                if name in self.slider_vars and name in self._ARM10:
-                    self.slider_vars[name].set(rad)
-                    self.targets[name] = rad
-                    self._slider_base[name] = rad
-            print("[DEMO] Done! — sliders synced to real robot positions")
-        else:
-            print("[DEMO] Done!")
-        self._demo_btn.config(state=tk.NORMAL, text="▶ 演示动作")
-
-
-    _POUR_JOINTS = R1_SDK_JOINT_NAMES
     _POUR_SKIP_THUMB = True
 
-
-    _RIGHT_THUMB_POSE: dict[str, float] = {
-        "thumb_mcp":     0.406,
-        "thumb_tmc_fe":  0.026,
-        "thumb_tmc_aa":  1.345,
-        "thumb_tmc_ps":  0.265,
-    }
-
-
-    _POUR_THUMB_POSE: dict[str, float] = {
-        "left_thumb_mcp":     0.611,
-        "left_thumb_tmc_fe":  0.436,
-        "left_thumb_tmc_aa":  0.785,
-        "left_thumb_tmc_ps":  0.175,
-    }
-
-
-    _POUR_TARGETS = {
-        "step1": {"left_shoulder_roll_joint": 0.375,   "right_shoulder_roll_joint": -0.375},
-        "step2": {"left_shoulder_pitch_joint": -0.725, "right_shoulder_pitch_joint": -0.725},
-        "step3": {"left_elbow_joint": -0.106,          "right_elbow_joint": 0.026},
-        "step4": {"waist_yaw_joint": 0.484},
-        "step5": {"left_wrist_roll_joint": -0.267,     "right_wrist_roll_joint": 0.500},
-        "step6": {"right_shoulder_roll_joint": -0.229},
-        "step7": {"left_shoulder_yaw_joint": 0.308,    "right_shoulder_yaw_joint": -0.308},
-        "step8": {"left_elbow_joint": 0.718,            "right_elbow_joint": 0.683},
-        "step9": {"left_shoulder_yaw_joint": -0.122,   "right_shoulder_yaw_joint": 0.086},
-    }
-
-    def _run_pour_water(self):
-
-        if not self.arm_sync_enabled:
-            print("[POUR] 请先勾选 '同步真机 R1'!")
-            return
-        if not self._hw_enabled.get("left") and not self._hw_enabled.get("right"):
-            print("[POUR] 请先连接灵巧手硬件 (勾选同步左手/右手)!")
-            return
-
-        self._pour_btn.config(state=tk.DISABLED, text="倒水中...")
-
-        real_q = read_arm_shm_state()
-        if real_q:
-            for name, rad in real_q.items():
-                if name in self.slider_vars and name in self._POUR_JOINTS:
-                    self.slider_vars[name].set(rad)
-                    self.targets[name] = rad
-                    self._slider_base[name] = rad
-
-        self._pour_saved = {n: self.targets.get(n, 0.0) for n in self._POUR_JOINTS}
-        print(f"[POUR] 开始倒水 — 已保存 {len(self._pour_saved)} 个关节位置")
-        self._pour_step1()
-
-
-    def _pour_step1(self):
-        tgt = dict(self._pour_saved)
-        self._pour_apply("step1", tgt)
-        self._pour_step1_pose = dict(tgt)
-        self._demo_smooth(self._pour_saved, tgt,
-                          "就位 1/9: 双臂展开", self._pour_step2)
-
-
-    def _pour_step2(self):
-        tgt = dict(self._pour_step1_pose)
-        self._pour_apply("step2", tgt)
-        self._pour_step2_pose = dict(tgt)
-        self._demo_smooth(self._pour_step1_pose, tgt,
-                          "就位 2/9: 双臂前伸", self._pour_step3)
-
-
-    def _pour_step3(self):
-        tgt = dict(self._pour_step2_pose)
-        self._pour_apply("step3", tgt)
-        self._pour_step3_pose = dict(tgt)
-        self._demo_smooth(self._pour_step2_pose, tgt,
-                          "就位 3/9: 手肘微调", self._pour_step4)
-
-
-    def _pour_step4(self):
-        tgt = dict(self._pour_step3_pose)
-        self._pour_apply("step4", tgt)
-        self._pour_step4_pose = dict(tgt)
-        self._demo_smooth(self._pour_step3_pose, tgt,
-                          "就位 4/9: 转腰", self._pour_step5)
-
-
-    def _pour_step5(self):
-        tgt = dict(self._pour_step4_pose)
-        self._pour_apply("step5", tgt)
-        self._pour_step5_pose = dict(tgt)
-        self._demo_smooth(self._pour_step4_pose, tgt,
-                          "就位 5/9: 转腕", self._pour_step6)
-
-
-    def _pour_step6(self):
-        tgt = dict(self._pour_step5_pose)
-        self._pour_apply("step6", tgt)
-        self._pour_step6_pose = dict(tgt)
-        self._demo_smooth(self._pour_step5_pose, tgt,
-                          "就位 6/9: 右肩补调", self._pour_step7)
-
-
-    def _pour_step7(self):
-        tgt = dict(self._pour_step6_pose)
-        self._pour_apply("step7", tgt)
-        self._pour_step7_pose = dict(tgt)
-        self._demo_smooth(self._pour_step6_pose, tgt,
-                          "就位 7/9: 双肩偏航", self._pour_step8)
-
-
-    def _pour_step8(self):
-        tgt = dict(self._pour_step7_pose)
-        self._pour_apply("step8", tgt)
-        self._pour_step8_pose = dict(tgt)
-        self._demo_smooth(self._pour_step7_pose, tgt,
-                          "就位 8/9: 手肘前伸", self._pour_step9)
-
-
-    def _pour_step9(self):
-        tgt = dict(self._pour_step8_pose)
-        self._pour_apply("step9", tgt)
-        self._pour_final_pose = dict(tgt)
-        self._demo_smooth(self._pour_step8_pose, tgt,
-                          "就位 9/9: 双肩偏航微调", self._pour_do_grasp)
-
-
-    _THUMB_FIXED_DEG: dict[str, float] = {
-        "thumb_mcp": 25, "thumb_tmc_fe": 5, "thumb_tmc_aa": 87, "thumb_tmc_ps": 10,
-    }
 
     _LEFT_PRE_GRASP_DEG: dict[str, float] = {
         "index_pip": 35, "index_mcp": 30,
@@ -1249,109 +980,6 @@ class R1GHandDirectGUI:
         "little_pip": 0, "little_mcp": 0,
         "thumb_mcp": 5, "thumb_tmc_fe": 8, "thumb_tmc_aa": 55, "thumb_tmc_ps": 8,
     }
-
-    _RIGHT_PRE_GRASP_DEG: dict[str, float] = {
-        "index_pip": 35, "index_mcp": 30,
-        "middle_pip": 35, "middle_mcp": 30,
-        "ring_pip": 35, "ring_mcp": 30,
-        "little_pip": 30, "little_mcp": 25,
-        "ff_mcp_aa": 0,
-    }
-    _RIGHT_CLOSE_DEG: dict[str, float] = {
-        "index_pip": 47, "index_mcp": 42,
-        "middle_pip": 47, "middle_mcp": 42,
-        "ring_pip": 47, "ring_mcp": 42,
-        "little_pip": 42, "little_mcp": 37,
-        "ff_mcp_aa": 0,
-    }
-
-    _CUSTOM_PRE_GRASP_DEG = _LEFT_PRE_GRASP_DEG
-    _CUSTOM_MAX_CLOSE_DEG: dict[str, float] = {
-        "thumb_mcp": 34, "thumb_tmc_fe": 23, "thumb_tmc_aa": 58, "thumb_tmc_ps": 31.5,
-        "index_pip": 60, "index_mcp": 60,
-        "middle_pip": 60, "middle_mcp": 60,
-        "ring_pip": 60, "ring_mcp": 60,
-        "little_pip": 55, "little_mcp": 60,
-        "ff_mcp_aa": 0,
-    }
-    _CUSTOM_RIGHT_THUMB_PRE_DEG: dict[str, float] = {
-        "thumb_mcp": 23.3, "thumb_tmc_fe": 1.5, "thumb_tmc_aa": 77.1, "thumb_tmc_ps": 15.2,
-    }
-    _CUSTOM_FINGER_GROUPS: list[tuple[list[str], str]] = [
-        (["index_pip", "index_mcp"], "食指"),
-        (["middle_pip", "middle_mcp"], "中指"),
-        (["ring_pip", "ring_mcp"], "无名指"),
-        (["little_pip", "little_mcp"], "小指"),
-    ]
-    _CUSTOM_THUMB_NAMES: list[str] = ["thumb_mcp", "thumb_tmc_fe", "thumb_tmc_aa", "thumb_tmc_ps"]
-
-
-    _GHAND_ID_TO_BASE: dict[int, str] = {
-        1: "thumb_mcp", 2: "thumb_tmc_fe", 3: "thumb_tmc_aa", 4: "thumb_tmc_ps",
-        6: "index_pip", 7: "index_mcp", 8: "ff_mcp_aa",
-        10: "middle_pip", 11: "middle_mcp",
-        13: "ring_pip", 14: "ring_mcp",
-        16: "little_pip", 17: "little_mcp",
-    }
-
-
-    _OBJECT_PRE_GRASP: dict[str, dict[str, float]] = {
-        "pen": {
-            "index_mcp": 46, "index_pip": 52,
-            "thumb_mcp": 13, "thumb_tmc_fe": 22, "thumb_tmc_aa": 74,
-        },
-        "orange": {
-            "index_mcp": 44, "index_pip": 21,
-            "middle_mcp": 32, "middle_pip": 22,
-            "ring_mcp": 47, "ring_pip": 19,
-            "thumb_mcp": 5, "thumb_tmc_fe": 20, "thumb_tmc_aa": 80, "thumb_tmc_ps": 11,
-        },
-        "balloon": {
-            "index_mcp": 25, "index_pip": 25,
-            "thumb_mcp": 5, "thumb_tmc_fe": 3, "thumb_tmc_aa": 80,
-        },
-        "smooth_ball": {
-            "index_mcp": 53, "index_pip": 26, "ff_mcp_aa": 8,
-            "middle_mcp": 59, "middle_pip": 20,
-            "thumb_mcp": 7, "thumb_tmc_fe": 1, "thumb_tmc_aa": 90,
-        },
-        "paper_cup": {
-            "index_mcp": 25, "index_pip": 45,
-            "middle_mcp": 40, "middle_pip": 40,
-            "ring_mcp": 40, "ring_pip": 40,
-            "little_mcp": 35, "little_pip": 35,
-            "thumb_mcp": 20, "thumb_tmc_fe": 15, "thumb_tmc_aa": 80, "thumb_tmc_ps": 4,
-        },
-        "glass_cup": {
-            "index_mcp": 35, "index_pip": 20,
-            "middle_mcp": 45, "middle_pip": 15,
-            "thumb_mcp": 6, "thumb_tmc_fe": 11, "thumb_tmc_aa": 80,
-        },
-        "mineral_water_bottle_500ml": {
-            "index_mcp": 35, "index_pip": 45,
-            "middle_mcp": 40, "middle_pip": 40,
-            "ring_mcp": 40, "ring_pip": 40,
-            "little_mcp": 35, "little_pip": 35,
-            "thumb_mcp": 20, "thumb_tmc_fe": 15, "thumb_tmc_aa": 80, "thumb_tmc_ps": 4,
-        },
-        "cyclinder_piece": {
-            "index_mcp": 38, "index_pip": 28,
-            "middle_mcp": 32, "middle_pip": 32,
-            "ring_mcp": 32, "ring_pip": 36,
-            "little_mcp": 29, "little_pip": 29,
-            "thumb_mcp": 8, "thumb_tmc_fe": 8, "thumb_tmc_aa": 70, "thumb_tmc_ps": 25,
-        },
-    }
-
-    def _load_sdk_presets(self, object_name: str) -> dict[str, float]:
-
-        preset = self._OBJECT_PRE_GRASP.get(object_name, {})
-        if preset:
-            print(f"[CUSTOM] 预设已加载 ({object_name}): "
-                  + ", ".join(f"{k}={v:.0f}°" for k, v in sorted(preset.items())))
-        else:
-            print(f"[CUSTOM] 未找到 {object_name} 预设，使用默认值")
-        return dict(preset)
 
     def _do_custom_grasp(self, side: str,
                          object_name: str = "mineral_water_bottle_500ml",
@@ -1393,590 +1021,6 @@ class R1GHandDirectGUI:
         print(f"[CUSTOM] {side} 右手抓取: {'✓' if ok else '✗'}")
         return ok
 
-    def _pour_custom_grasp(self, side: str,
-                           object_name: str = "mineral_water_bottle_500ml",
-                           hold_time_s: float = 99999) -> bool:
-
-        return self._do_custom_grasp(side, object_name, hold_time_s)
-
-
-    _CUSTOM_GHAND_ID: dict[str, int] = {
-        "thumb_mcp": 1, "thumb_tmc_fe": 2, "thumb_tmc_aa": 3, "thumb_tmc_ps": 4,
-        "index_pip": 6, "index_mcp": 7, "ff_mcp_aa": 8,
-        "middle_pip": 10, "middle_mcp": 11,
-        "ring_pip": 13, "ring_mcp": 14,
-        "little_pip": 16, "little_mcp": 17,
-    }
-
-
-    def _pour_do_grasp(self):
-
-        print("[POUR] 关节就位，开始自定义自适应抓取...")
-        self._pour_btn.config(state=tk.DISABLED, text="抓取中...")
-        for name in self._POUR_JOINTS:
-            if name in self.slider_vars and name in self.targets:
-                self.slider_vars[name].set(self.targets[name])
-                self._slider_base[name] = self.targets[name]
-        self._hw_flush_running = False
-        self._hw_pending["left"] = False
-        self._hw_pending["right"] = False
-        self._pour_grasp_retry = 0
-        self._pour_max_retries = 3
-        _grasp_results: dict[str, bool] = {}
-
-        _queue = [s for s in ("left", "right") if self._hw_enabled.get(s)]
-
-        def _run_one(s: str) -> None:
-            ok = self._pour_custom_grasp(s)
-            _grasp_results[s] = ok
-            print(f"[POUR] {s} custom_grasp → {ok}")
-
-        def _next() -> None:
-            nonlocal _queue
-            if not _queue:
-                all_ok = all(_grasp_results.get(s, False) for s in ("left", "right") if self._hw_enabled.get(s))
-                print(f"[POUR] 抓取完成 ok={all_ok} retry={self._pour_grasp_retry}/{self._pour_max_retries}")
-                if all_ok:
-                    self._pour_water_start()
-                elif self._pour_grasp_retry < self._pour_max_retries:
-                    self._pour_grasp_retry += 1
-
-                    failed_sides = [s for s in ("left", "right")
-                                    if _grasp_results.get(s) == False]
-                    print(f"[POUR] 抓取失败，张开重试 ({self._pour_grasp_retry}/{self._pour_max_retries}) 失败: {failed_sides}...")
-                    self._pour_btn.config(state=tk.DISABLED, text=f"张开重试 {self._pour_grasp_retry}/{self._pour_max_retries}...")
-                    for s in failed_sides:
-                        if self._hw_enabled.get(s):
-                            try:
-                                self._hw_mgr.stop_adaptive_hold(s)
-                            except Exception:
-                                pass
-                            open_pose = {k: math.radians(0) for k in JOINT_BASE_TO_GHAND_ID}
-                            open_pose["thumb_tmc_aa"] = math.radians(20)
-                            self._hw_mgr.send_joint_targets(s, open_pose, speed=80, torque=80)
-                    _grasp_results.clear()
-                    self.root.after(1500, lambda fs=failed_sides: self._pour_retry_grasp(fs))
-                else:
-                    print("[POUR] 抓取重试耗尽，跳过抓取...")
-
-                    failed_sides = [s for s in ("left", "right")
-                                    if _grasp_results.get(s) == False]
-                    for s in failed_sides:
-                        if self._hw_enabled.get(s):
-                            try:
-                                self._hw_mgr.stop_adaptive_hold(s)
-                            except Exception:
-                                pass
-                            open_pose = {k: math.radians(0) for k in JOINT_BASE_TO_GHAND_ID}
-                            open_pose["thumb_tmc_aa"] = math.radians(20)
-                            self._hw_mgr.send_joint_targets(s, open_pose, speed=80, torque=80)
-                    self.root.after(1500, self._pour_water_start)
-                return
-            s = _queue.pop(0)
-            _run_one(s)
-            self.root.after(10, _next)
-
-        self.root.after(10, _next)
-
-    def _pour_retry_grasp(self, sides: list[str] | None = None):
-
-        _grasp_results: dict[str, bool] = {}
-        if sides is None:
-            sides = [s for s in ("left", "right") if self._hw_enabled.get(s)]
-        _queue = list(sides)
-
-        def _run_one(s: str) -> None:
-            ok = self._pour_custom_grasp(s)
-            _grasp_results[s] = ok
-
-        def _retry_next() -> None:
-            nonlocal _queue
-            if not _queue:
-                all_ok = all(_grasp_results.get(s, False) for s in _queue)
-                print(f"[POUR] 重试结果 ok={all_ok}")
-                if all_ok:
-                    self._pour_water_start()
-                elif self._pour_grasp_retry < self._pour_max_retries:
-                    self._pour_grasp_retry += 1
-                    failed_sides = [s for s in _queue
-                                    if _grasp_results.get(s) == False]
-                    print(f"[POUR] 再次失败，张开重试 ({self._pour_grasp_retry}/{self._pour_max_retries}) 失败: {failed_sides}...")
-                    for s in failed_sides:
-                        if self._hw_enabled.get(s):
-                            try:
-                                self._hw_mgr.stop_adaptive_hold(s)
-                            except Exception:
-                                pass
-                            open_pose = {k: math.radians(0) for k in JOINT_BASE_TO_GHAND_ID}
-                            open_pose["thumb_tmc_aa"] = math.radians(20)
-                            self._hw_mgr.send_joint_targets(s, open_pose, speed=80, torque=80)
-                    self.root.after(1500, lambda fs=failed_sides: self._pour_retry_grasp(fs))
-                else:
-                    print("[POUR] 重试耗尽，跳过...")
-                    failed_sides = [s for s in ("left", "right")
-                                    if _grasp_results.get(s) == False]
-                    for s in failed_sides:
-                        if self._hw_enabled.get(s):
-                            try:
-                                self._hw_mgr.stop_adaptive_hold(s)
-                            except Exception:
-                                pass
-                            open_pose = {k: math.radians(0) for k in JOINT_BASE_TO_GHAND_ID}
-                            open_pose["thumb_tmc_aa"] = math.radians(20)
-                            self._hw_mgr.send_joint_targets(s, open_pose, speed=80, torque=80)
-                    self.root.after(1500, self._pour_water_start)
-                return
-            s = _queue.pop(0)
-            _run_one(s)
-            self.root.after(10, _retry_next)
-
-        self.root.after(10, _retry_next)
-
-    def _pour_water_start(self):
-        print("[POUR] 开始倒水动作...")
-        self._pour_btn.config(state=tk.DISABLED, text="倒水中...")
-
-        self._pour_final_pose_original = dict(self._pour_final_pose)
-
-        tgt = dict(self._pour_final_pose)
-        tgt["right_elbow_joint"] = 0.53
-        self._demo_smooth(self._pour_final_pose, tgt,
-                          "倒水 0/4: 右肘收位", self._pour_water_step1)
-        self._pour_final_pose = dict(tgt)
-
-
-    def _pour_water_step1(self):
-        tgt = dict(self._pour_final_pose)
-        tgt["left_shoulder_pitch_joint"] = -1.001
-        self._pour_water_pose1 = dict(tgt)
-        self._demo_smooth(self._pour_final_pose, tgt,
-                          "倒水 1/4: 左肩前倾", self._pour_water_step2)
-
-
-    def _pour_water_step2(self):
-        tgt = dict(self._pour_water_pose1)
-        tgt["left_elbow_joint"] = 0.218
-        self._pour_water_pose2 = dict(tgt)
-        self._demo_smooth(self._pour_water_pose1, tgt,
-                          "倒水 2/4: 左肘回收", self._pour_water_step3)
-
-
-    def _pour_water_step3(self):
-        tgt = dict(self._pour_water_pose2)
-        tgt["left_shoulder_roll_joint"] = 0.1
-        self._pour_water_pose3 = dict(tgt)
-        self._demo_smooth(self._pour_water_pose2, tgt,
-                          "倒水 3/5: 左肩横滚", self._pour_water_step4)
-
-
-    def _pour_water_step4(self):
-        tgt = dict(self._pour_water_pose3)
-        tgt["left_shoulder_yaw_joint"] = 0.0
-        self._pour_water_pose4 = dict(tgt)
-        self._demo_smooth(self._pour_water_pose3, tgt,
-                          "倒水 4/5: 左肩偏航", self._pour_water_step5)
-
-
-    def _pour_water_step5(self):
-        tgt = dict(self._pour_water_pose4)
-        tgt["left_wrist_roll_joint"] = 1.816
-        self._pour_water_pose5 = dict(tgt)
-        self._demo_smooth(self._pour_water_pose4, tgt,
-                          "倒水 5/5: 左腕旋转", self._pour_water_hold)
-
-
-    def _pour_water_hold(self):
-        print("[POUR] 倒水姿态保持 3 秒...")
-        self.root.after(3000, self._pour_rewind_water1)
-
-
-    def _pour_rewind_water1(self):
-        self._demo_smooth(self._pour_water_pose5, self._pour_water_pose4,
-                          "回倒 1/5: 左腕回位", self._pour_rewind_water2)
-
-
-    def _pour_rewind_water2(self):
-        self._demo_smooth(self._pour_water_pose4, self._pour_water_pose3,
-                          "回倒 2/5: 左肩偏航回位", self._pour_rewind_water3)
-
-
-    def _pour_rewind_water3(self):
-        self._demo_smooth(self._pour_water_pose3, self._pour_water_pose2,
-                          "回倒 3/5: 左肩横滚回位", self._pour_rewind_water4)
-
-
-    def _pour_rewind_water4(self):
-        self._demo_smooth(self._pour_water_pose2, self._pour_water_pose1,
-                          "回倒 4/5: 左肘回位", self._pour_rewind_water5)
-
-
-    def _pour_rewind_water5(self):
-        self._demo_smooth(self._pour_water_pose1, self._pour_final_pose,
-                          "回倒 5/5: 左肩前倾回位", self._pour_open_four_fingers)
-
-
-    def _pour_open_four_fingers(self):
-        print("[POUR] 停止保持，左手张开 (放瓶)...")
-        if self._hw_mgr is not None:
-            self._hw_mgr.stop_adaptive_hold("left")
-
-            left_open = {k: 0.0 for k in self._LEFT_PRE_GRASP_DEG}
-            self._hw_mgr.send_joint_targets("left", left_open, speed=80, torque=80)
-        self.root.after(1000, self._pour_right_elbow_drink)
-
-
-    def _pour_right_elbow_drink(self):
-        start = dict(self._pour_final_pose)
-        tgt = dict(start)
-        tgt["right_elbow_joint"] = -0.3
-        self._pour_drink_pose = dict(tgt)
-        self._demo_smooth(start, tgt,
-                          "端瓶: 右肘内收", self._pour_right_elbow_hold)
-
-    def _pour_right_elbow_hold(self):
-        print("[POUR] 保持 2 秒...")
-        self.root.after(2000, self._pour_right_elbow_back)
-
-    def _pour_right_elbow_back(self):
-
-        self._demo_smooth(self._pour_drink_pose, self._pour_final_pose_original,
-                          "端瓶: 右肘回位", self._pour_open_right_hand)
-        self._pour_final_pose = dict(self._pour_final_pose_original)
-
-
-    def _pour_open_right_hand(self):
-        print("[POUR] 停止保持，右手四指张开...")
-        if self._hw_mgr is not None:
-            self._hw_mgr.stop_adaptive_hold("right")
-
-            four_fingers = {k: 0.0 for k in ["index_pip", "index_mcp", "middle_pip", "middle_mcp",
-                                              "ring_pip", "ring_mcp", "little_pip", "little_mcp"]}
-            self._hw_mgr.send_joint_targets("right", four_fingers, speed=80, torque=80)
-        self.root.after(1000, self._pour_open_right_thumb)
-
-    def _pour_open_right_thumb(self):
-        print("[POUR] 右手拇指张开...")
-        if self._hw_mgr is not None:
-            thumb_open = {"thumb_mcp": 0.0, "thumb_tmc_fe": 0.0, "thumb_tmc_aa": math.radians(20), "thumb_tmc_ps": 0.0}
-            self._hw_mgr.send_joint_targets("right", thumb_open, speed=60, torque=60)
-        self.root.after(1000, self._pour_shoulder_adjust)
-
-
-    def _pour_shoulder_adjust(self):
-        print("[POUR] 肩部微调...")
-        start = dict(self._pour_final_pose)
-        tgt = dict(start)
-        tgt["left_shoulder_roll_joint"] = 0.475
-        tgt["right_shoulder_roll_joint"] = -0.329
-        self._pour_shoulder_pose = dict(tgt)
-        self._demo_smooth(start, tgt,
-                          "肩部微调", self._pour_goto_intermediate)
-
-
-    _POUR_INTERMEDIATE_POSE = {
-        "left_shoulder_pitch_joint": -0.804,
-        "left_shoulder_yaw_joint": -0.075,
-        "left_elbow_joint": -0.594,
-        "left_wrist_roll_joint": -1.883,
-        "right_shoulder_pitch_joint": -0.777,
-        "right_shoulder_yaw_joint": 0.042,
-        "right_elbow_joint": -0.560,
-        "right_wrist_roll_joint": 1.742,
-        "head_pitch_joint": 0.035,
-        "head_yaw_joint": -0.211,
-    }
-
-    def _pour_goto_intermediate(self):
-        print("[POUR] 过渡到中间姿态 — 双肩俯仰+双肘...")
-        self._pour_btn.config(state=tk.DISABLED, text="回位中...")
-        start = dict(self._pour_shoulder_pose)
-        tgt = dict(start)
-        tgt["left_shoulder_pitch_joint"] = self._POUR_INTERMEDIATE_POSE["left_shoulder_pitch_joint"]
-        tgt["right_shoulder_pitch_joint"] = self._POUR_INTERMEDIATE_POSE["right_shoulder_pitch_joint"]
-        tgt["left_elbow_joint"] = self._POUR_INTERMEDIATE_POSE["left_elbow_joint"]
-        tgt["right_elbow_joint"] = self._POUR_INTERMEDIATE_POSE["right_elbow_joint"]
-        self._pour_intermediate_step1 = dict(tgt)
-        self._demo_smooth(start, tgt,
-                          "回位: 抬肩收肘", self._pour_goto_intermediate_wait)
-
-    def _pour_goto_intermediate_wait(self):
-        print("[POUR] 保持 1 秒...")
-        self.root.after(1000, self._pour_goto_intermediate_rest)
-
-    def _pour_goto_intermediate_rest(self):
-        print("[POUR] 过渡到中间姿态 — 其余关节...")
-        tgt = dict(self._pour_intermediate_step1)
-        tgt.update(self._POUR_INTERMEDIATE_POSE)
-        self._pour_intermediate_pose = dict(tgt)
-        self._demo_smooth(self._pour_intermediate_step1, self._pour_intermediate_pose,
-                          "回位: 中间姿态", self._pour_waist_turn)
-
-    def _pour_waist_turn(self):
-        tgt = dict(self._pour_intermediate_pose)
-        tgt["waist_yaw_joint"] = -1.445
-        self._demo_smooth(self._pour_intermediate_pose, tgt,
-                          "回位: 转腰", self._pour_return_start)
-
-
-    def _pour_return_start(self):
-        p = dict(self._pour_intermediate_pose)
-        p["waist_yaw_joint"] = -1.445
-        self._pour_hret_pose0 = dict(p)
-
-        p["waist_yaw_joint"] = self._pour_saved["waist_yaw_joint"]
-        self._pour_hret_pose1 = dict(p)
-        self._demo_smooth(self._pour_hret_pose0, self._pour_hret_pose1,
-                          "回位 1/8: 转腰回正", self._pour_handover_rev2)
-
-    def _pour_handover_rev2(self):
-        p = dict(self._pour_hret_pose1)
-        p["left_wrist_roll_joint"] = self._pour_saved["left_wrist_roll_joint"]
-        p["right_wrist_roll_joint"] = self._pour_saved["right_wrist_roll_joint"]
-        self._pour_hret_pose2 = dict(p)
-        self._demo_smooth(self._pour_hret_pose1, self._pour_hret_pose2,
-                          "回位 2/8: 双腕回位", self._pour_handover_rev3)
-
-    def _pour_handover_rev3(self):
-        p = dict(self._pour_hret_pose2)
-        p["left_elbow_joint"] = self._pour_saved["left_elbow_joint"]
-        p["right_elbow_joint"] = self._pour_saved["right_elbow_joint"]
-        self._pour_hret_pose3 = dict(p)
-        self._demo_smooth(self._pour_hret_pose2, self._pour_hret_pose3,
-                          "回位 3/8: 双肘回位", self._pour_handover_rev4)
-
-    def _pour_handover_rev4(self):
-        p = dict(self._pour_hret_pose3)
-        p["left_shoulder_roll_joint"] = 0.363
-        p["right_shoulder_roll_joint"] = -0.363
-        self._pour_hret_pose4 = dict(p)
-        self._demo_smooth(self._pour_hret_pose3, self._pour_hret_pose4,
-                          "回位 4/8: 双臂展开", self._pour_handover_rev5)
-
-    def _pour_handover_rev5(self):
-        p = dict(self._pour_hret_pose4)
-        p["left_shoulder_pitch_joint"] = self._pour_saved["left_shoulder_pitch_joint"]
-        p["right_shoulder_pitch_joint"] = self._pour_saved["right_shoulder_pitch_joint"]
-        self._pour_hret_pose5 = dict(p)
-        self._demo_smooth(self._pour_hret_pose4, self._pour_hret_pose5,
-                          "回位 5/8: 双肩俯仰回位", self._pour_handover_rev6)
-
-    def _pour_handover_rev6(self):
-        p = dict(self._pour_hret_pose5)
-        p["left_shoulder_roll_joint"] = self._pour_saved["left_shoulder_roll_joint"]
-        p["right_shoulder_roll_joint"] = self._pour_saved["right_shoulder_roll_joint"]
-        self._pour_hret_pose6 = dict(p)
-        self._demo_smooth(self._pour_hret_pose5, self._pour_hret_pose6,
-                          "回位 6/8: 双臂合拢", self._pour_handover_rev7)
-
-    def _pour_handover_rev7(self):
-        p = dict(self._pour_hret_pose6)
-        p["left_shoulder_yaw_joint"] = self._pour_saved["left_shoulder_yaw_joint"]
-        p["right_shoulder_yaw_joint"] = self._pour_saved["right_shoulder_yaw_joint"]
-        self._pour_hret_pose7 = dict(p)
-        self._demo_smooth(self._pour_hret_pose6, self._pour_hret_pose7,
-                          "回位 7/8: 双肩偏航回位", self._pour_handover_rev8)
-
-    def _pour_handover_rev8(self):
-        p = dict(self._pour_hret_pose7)
-        p["head_pitch_joint"] = self._pour_saved["head_pitch_joint"]
-        p["head_yaw_joint"] = self._pour_saved["head_yaw_joint"]
-        self._demo_smooth(self._pour_hret_pose7, p,
-                          "回位 8/8: 收臂完成", self._pour_return_done)
-
-    def _pour_return_done(self):
-
-        print("[POUR] 双臂已回位，清理...")
-        if self._hw_mgr is not None:
-            for s in ("left", "right"):
-                try:
-                    self._hw_mgr.stop_adaptive_hold(s)
-                except Exception:
-                    pass
-
-
-        if any(self._hw_enabled.values()):
-            self._start_hw_flush()
-
-
-        real_q = read_arm_shm_state()
-        if real_q:
-            for name, rad in real_q.items():
-                if name in self.slider_vars and name in self._POUR_JOINTS:
-                    self.slider_vars[name].set(rad)
-                    self.targets[name] = rad
-                    self._slider_base[name] = rad
-        self._pour_btn.config(state=tk.NORMAL, text="🫗 自动倒水")
-        print("[POUR] 倒水动作完成! 双臂已回到初始姿态")
-
-    def _pour_apply(self, step_key: str, tgt: dict[str, float]) -> None:
-
-        for name, val in self._POUR_TARGETS[step_key].items():
-            tgt[name] = val
-
-    def _demo_smooth(self, start: dict, end: dict, label: str, on_done):
-
-        print(f"[DEMO] {label}")
-        self._paused = False
-        self._pause_btn.config(state=tk.NORMAL, text="⏸ 暂停")
-        self._smooth = {"start": start, "end": end, "step": 0, "steps": 80,
-                        "interval": 15, "on_done": on_done}
-        self._demo_smooth_tick()
-
-    def _demo_smooth_tick(self):
-        if getattr(self, "_paused", False):
-            self.root.after(100, self._demo_smooth_tick)
-            return
-        s = self._smooth
-        if not s: return
-        t = s["step"] / max(s["steps"] - 1, 1)
-        alpha = 0.5 - 0.5 * math.cos(t * math.pi)
-        targets = {}
-        for name in s["start"]:
-            a, b = s["start"][name], s["end"][name]
-            targets[name] = a + (b - a) * alpha
-        self._demo_write_arm_targets(targets, quiet=True)
-        s["step"] += 1
-        if s["step"] < s["steps"]:
-            self.root.after(s["interval"], self._demo_smooth_tick)
-        else:
-            cb = s["on_done"]
-            self._smooth = {}
-            self._paused = False
-            self._pause_btn.config(state=tk.DISABLED, text="⏸ 暂停")
-            cb()
-
-    def _toggle_pause(self):
-
-        if not self._smooth:
-            return
-        self._paused = not self._paused
-        if self._paused:
-            self._pause_btn.config(text="▶ 继续")
-            print("[PAUSE] 已暂停 — 点击继续")
-        else:
-            self._pause_btn.config(text="⏸ 暂停")
-            print("[PAUSE] 继续运行")
-            self._demo_smooth_tick()
-
-    def _demo_write_arm_targets(self, targets: dict[str, float], quiet: bool = False):
-
-        self._programmatic = True
-        try:
-            for name, rad in targets.items():
-                if name in self.slider_vars:
-                    self.slider_vars[name].set(rad)
-                self.targets[name] = rad
-                self._slider_base[name] = rad
-                idx = _R1_SHM_JOINT_IDX.get(name, -1)
-                if idx >= 0:
-                    _shm_targets[idx] = max(-3.8, min(3.8, float(rad)))
-            _flush_shm()
-        finally:
-            self._programmatic = False
-
-
-    def _toggle_teach(self):
-        if not self._teach_active:
-            self._start_teach()
-        else:
-            self._stop_teach()
-
-    def _start_teach(self):
-        if not self.arm_sync_enabled:
-            print("[TEACH] 请先勾选 '同步真机 R1'!")
-            return
-        self._teach_active = True
-        self._teach_recording = []
-        self._teach_btn.config(text="⏹ 停止示教")
-
-        _flush_shm(mode=2)
-        print("[TEACH] 示教开始 — 手臂松软, 手拖动机器人...")
-        self._teach_record_tick()
-
-    def _teach_record_tick(self):
-        if not self._teach_active:
-            return
-        state = read_arm_shm_state()
-        if state:
-            frame = [state.get(n, 0.0) for n in R1_SDK_JOINT_NAMES if n in _R1_SHM_JOINT_IDX]
-            self._teach_recording.append(frame)
-        self._teach_timer_id = self.root.after(50, self._teach_record_tick)
-
-    def _stop_teach(self):
-        self._teach_active = False
-        if self._teach_timer_id:
-            self.root.after_cancel(self._teach_timer_id)
-            self._teach_timer_id = None
-        self._teach_btn.config(text="🔴 开始示教")
-
-        state = read_arm_shm_state()
-        if state:
-            self._programmatic = True
-            try:
-                for name, rad in state.items():
-                    idx = _R1_SHM_JOINT_IDX.get(name, -1)
-                    if idx >= 0 and idx < 13:
-                        _shm_targets[idx] = rad
-                    if name in self.slider_vars:
-                        self.slider_vars[name].set(rad)
-                        self.targets[name] = rad
-                        self._slider_base[name] = rad
-            finally:
-                self._programmatic = False
-        _flush_shm(mode=1)
-        n = len(self._teach_recording)
-        if n > 0:
-            path = str(RECORDINGS_DIR / f"teach_{time.strftime('%Y%m%d_%H%M%S')}.json")
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w") as f:
-                json.dump({"frames": self._teach_recording, "hz": 20, "joints": 13}, f)
-            print(f"[TEACH] 已保存 {n} 帧 → {path}")
-            self._playback_file = path
-            self._playback_btn.config(state=tk.NORMAL)
-        else:
-            print("[TEACH] 未录制到数据")
-
-
-    def _start_playback(self):
-        if self._playback_file is None:
-            from tkinter import filedialog
-            path = filedialog.askopenfilename(
-                initialdir=str(RECORDINGS_DIR),
-                filetypes=[("JSON files", "*.json")])
-            if not path:
-                return
-            self._playback_file = path
-        self._playback_btn.config(state=tk.DISABLED, text="回放中...")
-        self._playback_frame = 0
-        self._playback_data = json.loads(Path(self._playback_file).read_text())
-        print(f"[PLAY] 回放 {len(self._playback_data['frames'])} 帧")
-        self._playback_tick()
-
-    def _playback_tick(self):
-        frames = self._playback_data["frames"]
-        if self._playback_frame >= len(frames):
-            self._playback_btn.config(state=tk.NORMAL, text="▶ 回放")
-
-            self._sync_sliders_from_shm()
-            print("[PLAY] 回放完成 — 滑块已同步")
-            return
-        frame = frames[self._playback_frame]
-        idx_to_name = {v: k for k, v in _R1_SHM_JOINT_IDX.items()}
-        self._programmatic = True
-        try:
-            for i, rad in enumerate(frame):
-                if i < len(_shm_targets):
-                    _shm_targets[i] = float(rad)
-                name = idx_to_name.get(i)
-                if name and name in self.slider_vars:
-                    self.slider_vars[name].set(float(rad))
-                    self.targets[name] = float(rad)
-                    self._slider_base[name] = float(rad)
-        finally:
-            self._programmatic = False
-        _flush_shm(mode=1)
-        self._playback_frame += 1
-        self.root.after(50, self._playback_tick)
 
     def _sync_sliders_from_shm(self):
 
@@ -1993,9 +1037,7 @@ class R1GHandDirectGUI:
                       right_hand_preset: str | None):
         self._programmatic = True
         try:
-            ctrl = read_ctrl()
             if arm_preset:
-                ctrl["arm_preset"] = arm_preset
                 for name, val in self.config.get("arm_poses", {}).get(arm_preset, {}).items():
                     if name in self.slider_vars:
                         self.slider_vars[name].set(val)
@@ -2018,12 +1060,10 @@ class R1GHandDirectGUI:
                         self.slider_vars[full_name].set(val)
                         self.targets[full_name] = val
                         self._slider_base[full_name] = val
-            write_ctrl(ctrl)
             self.grip_left_var.set(0.0)
             self.grip_right_var.set(0.0)
         finally:
             self._programmatic = False
-        self._publish_sim_targets()
 
         if self.arm_sync_enabled and arm_preset:
             for name, rad in self.targets.items():
@@ -2033,79 +1073,6 @@ class R1GHandDirectGUI:
                         _shm_targets[idx] = max(-3.8, min(3.8, float(rad)))
             _flush_shm()
         self._schedule_hw_full_sync()
-
-
-    def _sync_from_sim(self):
-        print("[INFO] Waiting for simulation state file...")
-        deadline = time.time() + 12.0
-        while time.time() < deadline:
-            try:
-                if not STATE_FILE.is_file():
-                    time.sleep(0.5)
-                    continue
-                state = json.loads(STATE_FILE.read_text())
-                phys = state.get("joint_positions_by_index", {})
-                if not phys:
-                    time.sleep(0.5)
-                    continue
-                ctrl = read_ctrl()
-                dof_map = ctrl.get("dof_name_map", {})
-                if not dof_map:
-                    time.sleep(0.5)
-                    continue
-                self._programmatic = True
-                try:
-                    for name, idx in dof_map.items():
-                        if name in self.slider_vars:
-                            val = float(phys.get(str(idx), 0.0))
-                            self.slider_vars[name].set(val)
-                            self.targets[name] = val
-                            self._slider_base[name] = val
-                finally:
-                    self._programmatic = False
-
-                for j in ("head_yaw_joint", "head_pitch_joint"):
-                    if j in self.slider_vars:
-                        self.slider_vars[j].set(0.0)
-                        self.targets[j] = 0.0
-                        self._slider_base[j] = 0.0
-                print(f"[INFO] Synced {len(dof_map)} joints from simulation (head→0)")
-                return
-            except Exception:
-                time.sleep(0.5)
-        print("[WARN] Timeout waiting for simulation")
-
-    def _poll_sim_feedback(self):
-        try:
-            ctrl = read_ctrl()
-            self.phase_var.set(ctrl.get("sim_phase", "unknown"))
-        except Exception:
-            pass
-        self._poll_obj_state()
-        self.root.after(200, self._poll_sim_feedback)
-
-
-    def _on_sim_grasp(self, side: str):
-
-        ctrl = read_ctrl()
-        ctrl["sim_grasp"] = side
-        write_ctrl(ctrl)
-        self._sim_ag_status_label.config(
-            text=f"抓取中: {side}...", foreground="blue")
-
-        self.root.after(500, lambda: self._poll_sim_grasp_done(side))
-
-    def _poll_sim_grasp_done(self, side: str):
-
-        try:
-            ctrl = read_ctrl()
-            if not ctrl.get("sim_grasp"):
-                self._sim_ag_status_label.config(
-                    text=f"✓ {side} 抓取完成", foreground="green")
-                return
-        except Exception:
-            pass
-        self.root.after(500, lambda: self._poll_sim_grasp_done(side))
 
 
     def _on_arm_sync_toggle(self):
@@ -2142,7 +1109,6 @@ class R1GHandDirectGUI:
             self.arm_sync_label.config(text="关", foreground="gray")
             self._stop_arm_sync_timer()
             write_arm_shm_off()
-            self._publish_sim_targets()
 
     def _start_arm_sync_timer(self):
 
@@ -2165,62 +1131,6 @@ class R1GHandDirectGUI:
                 if name and name in self.targets:
                     write_arm_shm(name, self.targets[name])
             self.root.after(20, self._arm_sync_timer_loop)
-
-    def _on_hand_teleport_toggle(self):
-        self.hand_teleport = self.hand_teleport_var.get()
-        if self.hand_teleport:
-            self.hand_teleport_label.config(text="Teleport", foreground="blue")
-        else:
-            self.hand_teleport_label.config(text="PD", foreground="red")
-        self._publish_sim_targets()
-
-
-    def _on_sim_vel_arm(self, value: str):
-        self.sim_vel_arm = round(float(value), 3)
-        self.sim_vel_arm_label.set(f"Arm: {self.sim_vel_arm:.3f}")
-        self._publish_sim_targets()
-
-    def _on_sim_vel_hand(self, value: str):
-        self.sim_vel_hand = round(float(value), 3)
-        self.sim_vel_hand_label.set(f"Hand: {self.sim_vel_hand:.3f}")
-        self._publish_sim_targets()
-
-    def _on_real_arm_speed(self, value: str):
-        self.real_arm_speed = round(int(float(value)) / 100.0, 2)
-        self.real_arm_speed_label.set(f"Real: {int(self.real_arm_speed * 100)}%")
-        self._publish_sim_targets()
-
-
-    def _freeze_obj(self):
-        self._write_obj_ctrl({"command": "freeze", "object_index": 0})
-
-    def _unfreeze_obj(self):
-        self._write_obj_ctrl({"command": "unfreeze", "object_index": 0})
-
-    def _reset_obj(self):
-        self._write_obj_ctrl({"command": "reset", "object_index": 0})
-
-    @staticmethod
-    def _write_obj_ctrl(data: dict):
-        tmp = OBJ_CTRL_FILE.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        os.replace(tmp, OBJ_CTRL_FILE)
-
-    def _poll_obj_state(self):
-        try:
-            if OBJ_STATE_FILE.is_file():
-                state = json.loads(OBJ_STATE_FILE.read_text())
-                objs = state.get("objects", [])
-                if objs:
-                    o = objs[0]
-                    self.obj_status_var.set("已冻结" if o.get("已冻结") else "free")
-                    pos = o.get("position", [])
-                    if len(pos) == 3:
-                        self.obj_pos_var.set(f"pos: ({pos[0]:.3f}, {pos[1]:.3f}, {pos[2]:.3f})")
-        except Exception:
-            pass
-
 
     def _ensure_hw_mgr(self) -> bool:
 
@@ -2998,7 +1908,6 @@ class R1GHandDirectGUI:
             finally:
                 self._programmatic = False
             _flush_shm(mode=1)
-            self._publish_sim_targets()
             self._pico_stopping = False
             self._pico_ik = None
             self.pico_status_var.set("已回原点 ✓")
@@ -3034,7 +1943,6 @@ class R1GHandDirectGUI:
                         self.slider_vars[name].set(float(_shm_targets[i]))
         finally:
             self._programmatic = False
-        self._publish_sim_targets()
 
         self.pico_status_var.set(f"回原点中... {int(alpha*100)}%")
         self.root.after(33, lambda: self._pico_return_tick(target_q, start_q, steps + 1))
@@ -3207,7 +2115,6 @@ class R1GHandDirectGUI:
                     self.targets[name] = float(_shm_targets[i])
 
             _flush_shm(mode=1)
-            self._publish_sim_targets()
 
 
         self._programmatic = True
@@ -3758,7 +2665,6 @@ class R1GHandDirectGUI:
 
         if play_arm:
             _flush_shm(mode=1)
-            self._publish_sim_targets()
 
         if play_hand and hand:
             self._schedule_hw_full_sync()
@@ -4502,9 +3408,6 @@ class R1GHandDirectGUI:
 
         top = ttk.Frame(self._page)
         top.pack(fill=tk.X, **pad)
-        ttk.Label(top, text="状态:").pack(side=tk.LEFT)
-        self.phase_var = tk.StringVar(value="等待中...")
-        ttk.Label(top, textvariable=self.phase_var).pack(side=tk.LEFT, padx=6)
 
 
         ttk.Separator(top, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=8)
@@ -4561,14 +3464,6 @@ class R1GHandDirectGUI:
                     textvariable=self.hw_slave_offset_var,
                     command=self._on_adapter_change).pack(side=tk.LEFT, padx=2)
 
-        ttk.Separator(top, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=4)
-        self.hand_teleport_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(top, text="灵巧手直驱 (跳过PD)",
-                        variable=self.hand_teleport_var,
-                        command=self._on_hand_teleport_toggle).pack(side=tk.LEFT, padx=4)
-        self.hand_teleport_label = ttk.Label(top, text="PD", foreground="red",
-                                              font=("", 9, "bold"))
-        self.hand_teleport_label.pack(side=tk.LEFT, padx=2)
 
         ttk.Label(top, text="R1 双臂灵巧手控制",
                   font=("", 12, "bold"), foreground="blue").pack(side=tk.RIGHT, padx=10)
@@ -4579,39 +3474,9 @@ class R1GHandDirectGUI:
         ttk.Button(pf, text="左手张开",
                    command=lambda: self._apply_preset(None, "open", None)
                    ).pack(side=tk.LEFT, **pad)
-        ttk.Button(pf, text="左手抓握",
-                   command=lambda: self._apply_preset(None, "grasp", None)
-                   ).pack(side=tk.LEFT, **pad)
         ttk.Button(pf, text="右手张开",
                    command=lambda: self._apply_preset(None, None, "open")
                    ).pack(side=tk.LEFT, **pad)
-        ttk.Button(pf, text="右手抓握",
-                   command=lambda: self._apply_preset(None, None, "grasp")
-                   ).pack(side=tk.LEFT, **pad)
-        ttk.Button(pf, text="双手张开",
-                   command=lambda: self._apply_preset(None, "open", "open")
-                   ).pack(side=tk.LEFT, **pad)
-        ttk.Button(pf, text="双手抓握",
-                   command=lambda: self._apply_preset(None, "grasp", "grasp")
-                   ).pack(side=tk.LEFT, **pad)
-        ttk.Separator(pf, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
-        self._demo_btn = ttk.Button(pf, text="▶ 演示动作",
-                                     command=self._run_demo)
-        self._demo_btn.pack(side=tk.LEFT, **pad)
-        self._pour_btn = ttk.Button(pf, text="🫗 自动倒水",
-                                    command=self._run_pour_water)
-        self._pour_btn.pack(side=tk.LEFT, **pad)
-        self._teach_btn = ttk.Button(pf, text="🔴 开始示教",
-                                      command=self._toggle_teach)
-        self._teach_btn.pack(side=tk.LEFT, **pad)
-        self._playback_btn = ttk.Button(pf, text="▶ 回放",
-                                         command=self._start_playback,
-                                         state=tk.DISABLED)
-        self._playback_btn.pack(side=tk.LEFT, **pad)
-        self._pause_btn = ttk.Button(pf, text="⏸ 暂停",
-                                     command=self._toggle_pause,
-                                     state=tk.DISABLED)
-        self._pause_btn.pack(side=tk.LEFT, **pad)
 
 
         pico_f = ttk.LabelFrame(self._page, text="PICO 遥操作 (Pico Teleop)")
@@ -4798,49 +3663,8 @@ class R1GHandDirectGUI:
                   foreground="gray").pack(side=tk.LEFT, padx=4)
 
 
-        objf = ttk.LabelFrame(self._page, text="物体控制")
-        objf.pack(fill=tk.X, **pad)
-        ttk.Button(objf, text="冻结", command=self._freeze_obj).pack(side=tk.LEFT, **pad)
-        ttk.Button(objf, text="解冻", command=self._unfreeze_obj).pack(side=tk.LEFT, **pad)
-        ttk.Button(objf, text="重置", command=self._reset_obj).pack(side=tk.LEFT, **pad)
-        self.obj_status_var = tk.StringVar(value="已冻结")
-        self.obj_pos_var = tk.StringVar(value="位置: ---")
-        ttk.Label(objf, textvariable=self.obj_status_var, font=("", 10, "bold")).pack(side=tk.LEFT, padx=10)
-        ttk.Label(objf, textvariable=self.obj_pos_var, foreground="gray").pack(side=tk.LEFT, padx=10)
 
 
-        sf = ttk.LabelFrame(self._page, text="仿真速度限制 (rad/步)")
-        sf.pack(fill=tk.X, **pad)
-
-        arm_row = ttk.Frame(sf)
-        arm_row.pack(fill=tk.X, padx=4, pady=2)
-        self.sim_vel_arm_label = tk.StringVar(value="Arm: 0.100")
-        ttk.Label(arm_row, text="手臂:", width=8).pack(side=tk.LEFT)
-        tk.Scale(arm_row, from_=0.01, to=1.0, resolution=0.01,
-                 orient=tk.HORIZONTAL, length=250, showvalue=False,
-                 command=self._on_sim_vel_arm).pack(side=tk.LEFT, padx=4)
-        arm_row.winfo_children()[1].set(0.10)
-        ttk.Label(arm_row, textvariable=self.sim_vel_arm_label, width=20).pack(side=tk.LEFT)
-
-        hand_row = ttk.Frame(sf)
-        hand_row.pack(fill=tk.X, padx=4, pady=2)
-        self.sim_vel_hand_label = tk.StringVar(value="Hand: 0.080")
-        ttk.Label(hand_row, text="手掌:", width=8).pack(side=tk.LEFT)
-        tk.Scale(hand_row, from_=0.01, to=1.0, resolution=0.01,
-                 orient=tk.HORIZONTAL, length=250, showvalue=False,
-                 command=self._on_sim_vel_hand).pack(side=tk.LEFT, padx=4)
-        hand_row.winfo_children()[1].set(0.08)
-        ttk.Label(hand_row, textvariable=self.sim_vel_hand_label, width=20).pack(side=tk.LEFT)
-
-        real_row = ttk.Frame(sf)
-        real_row.pack(fill=tk.X, padx=4, pady=2)
-        self.real_arm_speed_label = tk.StringVar(value="Real: 50%")
-        ttk.Label(real_row, text="真机:", width=8).pack(side=tk.LEFT)
-        tk.Scale(real_row, from_=5, to=100, resolution=5,
-                 orient=tk.HORIZONTAL, length=250, showvalue=False,
-                 command=self._on_real_arm_speed).pack(side=tk.LEFT, padx=4)
-        real_row.winfo_children()[1].set(50)
-        ttk.Label(real_row, textvariable=self.real_arm_speed_label, width=20).pack(side=tk.LEFT)
 
 
         grip_frame = ttk.LabelFrame(self._page, text="抓握力度")
@@ -4896,20 +3720,6 @@ class R1GHandDirectGUI:
         self._ag_btn_both.pack(side=tk.LEFT, padx=4)
 
 
-        sim_agf = ttk.LabelFrame(self._page, text="仿真自适应抓取 (位置误差检测)")
-        sim_agf.pack(fill=tk.X, **pad)
-        sim_ag_row = ttk.Frame(sim_agf)
-        sim_ag_row.pack(fill=tk.X, padx=4, pady=4)
-        ttk.Label(sim_ag_row, text="手指碰到物体自动停止 (无需触觉传感器)",
-                  foreground="gray").pack(side=tk.LEFT, padx=4)
-        self._sim_ag_btn_left = ttk.Button(sim_ag_row, text="🖐 左手仿真抓取",
-                                           command=lambda: self._on_sim_grasp("left"))
-        self._sim_ag_btn_left.pack(side=tk.LEFT, padx=4)
-        self._sim_ag_btn_right = ttk.Button(sim_ag_row, text="🖐 右手仿真抓取",
-                                            command=lambda: self._on_sim_grasp("right"))
-        self._sim_ag_btn_right.pack(side=tk.LEFT, padx=4)
-        self._sim_ag_status_label = ttk.Label(sim_ag_row, text="就绪", foreground="gray")
-        self._sim_ag_status_label.pack(side=tk.LEFT, padx=10)
         self._ag_status_label = ttk.Label(ag_row, text="就绪", foreground="gray")
         self._ag_status_label.pack(side=tk.LEFT, padx=10)
 
@@ -4969,13 +3779,12 @@ class R1GHandDirectGUI:
         hint = ttk.LabelFrame(self._page, text="架构说明")
         hint.pack(fill=tk.X, **pad)
         ttk.Label(hint, justify=tk.LEFT, foreground="gray", text=(
-            "滑块 → 同时写入仿真和真机数据\n"
             "勾选 [✓] 同步真机 R1 后拖动滑块即可控制真实机器人。需先启动桥接程序。\n"
             "勾选 [✓] 同步左手/右手 GHand5 后连接灵巧手硬件。\n"
             "  网卡在顶部下拉框选择；双手经 EtherCAT 分支器(从站0)连接时点「扫描」自动识别。\n"
             "自适应抓取: 需开启触觉传感器 (tactile_open), 使用 AdaptiveGrasper 闭环控制。\n"
             "视频: 需先在手机 APP 开启推流服务并关闭 video_hub；深度图需 sudo unitree_depth_start。\n"
-            f"仿真: {CONTROL_FILE}  |  真机: /dev/shm{SHM_CMD_NAME}  |  状态: {STATE_FILE}"
+            f"真机: /dev/shm{SHM_CMD_NAME}"
         )).pack(padx=6, pady=4)
 
 

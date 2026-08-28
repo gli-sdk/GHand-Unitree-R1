@@ -18,7 +18,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 from config import load_config
@@ -30,11 +30,12 @@ SIM_STATE_FILE = CONFIG.paths.runtime.state_file
 
 
 try:
-    from r1_a5_ik_official import PicoR1DualArmIK
+    from src.retargeting.arm_ik_official import PicoR1DualArmIK
     _HAS_IK = True
 except ImportError:
     _HAS_IK = False
-    print("[ERROR] r1_a5_ik_official module not found. Run: source /opt/ros/humble/setup.bash")
+    print("[ERROR] src.retargeting.arm_ik_official module not found. "
+          "Run: source /opt/ros/humble/setup.bash")
     sys.exit(1)
 
 
@@ -337,7 +338,7 @@ class PicoSimTeleop:
         self._gesture_tick()
         self._log("Pico Sim Teleop 已启动")
         self._log("请先启动仿真: run_r1ghand.py --mode gui --viz kit")
-        self._log("并确保 Pico 桥已运行: ./run_pico_dual_bridge.sh")
+        self._log("并确保 Pico 桥已运行: scripts/run_pico_dual_bridge.sh")
 
 
     def _log(self, msg: str):
