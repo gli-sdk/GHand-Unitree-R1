@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 from config import load_config
@@ -200,19 +200,6 @@ def parse_controller_state(raw_line: str) -> dict | None:
                 thumb_touch = True
 
 
-        if not hasattr(parse_controller_state, "_keys_dumped"):
-            parse_controller_state._keys_dumped = True
-            print(f"[pico_dual] DEBUG {side} controller keys: {sorted(ctrl.keys())}",
-                  file=sys.stderr, flush=True)
-            for k in sorted(ctrl.keys()):
-                v = ctrl[k]
-                v_str = str(v)
-                if len(v_str) > 120:
-                    v_str = v_str[:120] + "..."
-                print(f"[pico_dual] DEBUG   {k}: {v_str}",
-                      file=sys.stderr, flush=True)
-
-
         a_btn = bool(ctrl.get("primaryButton", False))
         b_btn = bool(ctrl.get("secondaryButton", False))
         trigger = parse_scalar(ctrl.get("trigger"))
@@ -264,6 +251,33 @@ def ack_cmd() -> None:
         pass
 
 
+class GripToggle:
+    def __init__(self):
+        self.enabled = False
+        self.button_down = False
+        self.press_armed = False
+
+    def update(self, grip: float) -> bool | None:
+
+        if self.button_down:
+            if grip <= GRIP_RELEASE_THRESHOLD:
+                self.button_down = False
+                self.press_armed = True
+            return None
+        if grip <= GRIP_RELEASE_THRESHOLD:
+            self.press_armed = True
+            return None
+        if self.press_armed and grip >= GRIP_PRESS_THRESHOLD:
+            self.button_down = True
+            self.press_armed = False
+            self.enabled = not self.enabled
+            return self.enabled
+        return None
+
+    def reset(self):
+        self.__init__()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Pico Dual-Controller Reader for R1 Teleop"
@@ -282,32 +296,6 @@ def main() -> int:
     print("[pico_dual] Requires PICO Tracking: Head ON, Controller ON, Hand OFF, Send ON",
           flush=True)
 
-
-    class GripToggle:
-        def __init__(self):
-            self.enabled = False
-            self.button_down = False
-            self.press_armed = False
-
-        def update(self, grip: float) -> bool | None:
-
-            if self.button_down:
-                if grip <= GRIP_RELEASE_THRESHOLD:
-                    self.button_down = False
-                    self.press_armed = True
-                return None
-            if grip <= GRIP_RELEASE_THRESHOLD:
-                self.press_armed = True
-                return None
-            if self.press_armed and grip >= GRIP_PRESS_THRESHOLD:
-                self.button_down = True
-                self.press_armed = False
-                self.enabled = not self.enabled
-                return self.enabled
-            return None
-
-        def reset(self):
-            self.__init__()
 
     left_toggle = GripToggle()
     right_toggle = GripToggle()

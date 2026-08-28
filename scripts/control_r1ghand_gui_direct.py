@@ -33,11 +33,11 @@ CONFIG = load_config()
 
 
 try:
-    from r1_a5_ik_xr import PicoR1DualArmIK
+    from src.retargeting.pico_mapping import PicoR1DualArmIK
     _HAS_IK = True
 except ImportError:
     _HAS_IK = False
-    print("[GUI] WARNING: r1_a5_ik_xr not available, Pico teleop will use incremental joint mapping")
+    print("[GUI] WARNING: src.retargeting.pico_mapping not available, Pico teleop will use incremental joint mapping")
 
 
 try:
