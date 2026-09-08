@@ -41,6 +41,19 @@ JOINT_BASE_TO_GHAND_ID: dict[str, int] = CONFIG.hardware.joint_base_to_ghand_id
 GHAND_ID_TO_BASE: dict[int, str] = CONFIG.hardware.ghand_id_to_base
 JOINT_HW_LIMITS_DEG: dict[str, tuple[float, float]] = CONFIG.hardware.hw_limits_deg
 
+# 数据采集环(record_ipc): 只 import 纯 numpy 模块,不引入 pysoem/ghand SDK,
+# 因此采集进程 record_episode.py 不能 import 本文件,只读环即可。
+_HERE_DIR = Path(__file__).resolve().parent
+if str(_HERE_DIR) not in sys.path:
+    sys.path.insert(0, str(_HERE_DIR))
+from record_ipc import CMD_MODE_POS, CMD_MODE_TORQUE, open_writer, close_writer  # noqa: E402
+
+JOINT_SLOT_NAMES = [None] * 18   # 供探针/记录 attrs 的默认关节名;见 probe_feedback_fields
+for _base, _jid in sorted(JOINT_BASE_TO_GHAND_ID.items(), key=lambda kv: kv[1]):
+    _i = int(_jid) - 1
+    if 0 <= _i < 18 and JOINT_SLOT_NAMES[_i] is None:
+        JOINT_SLOT_NAMES[_i] = _base   # 别名只取首个;实机顺序以探针输出为准
+
 
 _ghand_imports: Optional[dict] = None
 
@@ -91,6 +104,7 @@ class HandHardwareManager:
         self._joint_feedback: dict[str, dict[int, float]] = {}
         self._sub_ids: dict[str, object] = {}
         self._detected_hand_indices: Optional[list[int]] = None
+        self._ring_warned: dict[str, bool] = {"left": False, "right": False}
 
 
     @property
@@ -478,6 +492,11 @@ class HandHardwareManager:
                 except Exception:
                     pass
             self._joint_feedback.pop(side, None)
+            self._ring_warned.pop(side, None)
+            try:
+                close_writer(side)   # 断开后采集端会看到写端已死
+            except Exception:
+                pass
 
             if sharing:
 
@@ -546,11 +565,16 @@ class HandHardwareManager:
 
         try:
             result = hand.move_joints(joints)
-            return result
         except RuntimeError as exc:
             logger.error("[%s] move_joints failed: %s", side, exc)
             self._enabled[side] = False
             return False
+        if result:
+            self._publish_cmd(
+                side,
+                {JOINT_BASE_TO_GHAND_ID[k]: v for k, v in targets_rad.items()},
+                speed=speed, torque=torque, mode=CMD_MODE_POS)
+        return result
 
     def send_joint_torque(self, side: str, targets_torque: dict[str, int]) -> bool:
 
@@ -572,11 +596,41 @@ class HandHardwareManager:
             return False
 
         try:
-            return hand.move_joints(cmds, mode=CtrlMode.TORQUE)
+            result = hand.move_joints(cmds, mode=CtrlMode.TORQUE)
         except RuntimeError as exc:
             logger.error("[%s] move_joints(torque) failed: %s", side, exc)
             self._enabled[side] = False
             return False
+        if result:
+            self._publish_cmd(
+                side,
+                {JOINT_BASE_TO_GHAND_ID[k]: float(v) for k, v in targets_torque.items()},
+                speed=0, torque=0, mode=CMD_MODE_TORQUE)
+        return result
+
+    def _publish_cmd(self, side: str, id_to_val: dict[int, float],
+                     speed, torque, mode: float) -> None:
+        """把一帧已成功下发的指令发布到采集环(部分指令关节以外的槽位填 NaN)。"""
+        if not id_to_val:
+            return
+        cmd = [float("nan")] * 18
+        for jid, val in id_to_val.items():
+            idx = int(jid) - 1
+            if 0 <= idx < 18:
+                cmd[idx] = val
+        try:
+            writer = open_writer(side)
+        except Exception as exc:
+            if not self._ring_warned.get(side):
+                self._ring_warned[side] = True
+                logger.warning("[%s] 采集环打开失败: %s", side, exc)
+            return
+        try:
+            writer.write_command(cmd, speed=speed, torque=torque, mode=mode)
+        except Exception as exc:
+            if not self._ring_warned.get(side):
+                self._ring_warned[side] = True
+                logger.warning("[%s] 采集环指令写入失败: %s", side, exc)
 
     def stop(self, side: str) -> bool:
 
@@ -693,11 +747,48 @@ class HandHardwareManager:
 
         def _on_data(data) -> None:
             cache: dict[int, float] = {}
+            # 环槽位: idx = id - 1(0..17)。整帧填 NaN,只覆盖本次上报的关节,
+            # 避免“未出现即沿用旧值”的误导;探针会复核 SDK 实际上报的 id 集合。
+            pos = [float("nan")] * 18
+            vel = [float("nan")] * 18
+            torque = [float("nan")] * 18
+            n_slot = 0
             for jd in getattr(data, "joints", ()) or ():
-                cache[jd.id] = math.radians(jd.angle)
+                try:
+                    ang_rad = math.radians(float(jd.angle))
+                    sp = float(jd.speed)
+                    tq = float(jd.torque)
+                except (TypeError, ValueError):
+                    continue
+                cache[jd.id] = ang_rad
+                idx = int(jd.id) - 1
+                if 0 <= idx < 18:
+                    pos[idx] = ang_rad
+                    vel[idx] = sp
+                    torque[idx] = tq
+                    n_slot += 1
             if cache:
                 self._joint_feedback[side] = cache
+            if n_slot:
+                self._write_ring_feedback(side, pos, vel, torque)
         return _on_data
+
+    def _write_ring_feedback(self, side: str, pos, vel, torque) -> None:
+        """把一帧反馈写入采集环。环不可用时只告警一次,不影响主流程。"""
+        try:
+            writer = open_writer(side)
+        except Exception as exc:
+            if not self._ring_warned.get(side):
+                self._ring_warned[side] = True
+                logger.warning("[%s] 采集环打开失败,采集进程将收不到手数据: %s",
+                               side, exc)
+            return
+        try:
+            writer.write_feedback(pos, vel, torque)
+        except Exception as exc:
+            if not self._ring_warned.get(side):
+                self._ring_warned[side] = True
+                logger.warning("[%s] 采集环写入失败: %s", side, exc)
 
     def _start_feedback_sub(self, side: str) -> None:
 
@@ -709,6 +800,10 @@ class HandHardwareManager:
             logger.info("[%s] Joint feedback subscription active", side)
         except Exception as exc:
             logger.warning("[%s] subscribe failed: %s", side, exc)
+        try:
+            open_writer(side)   # 预开环;失败留到回调里再告警一次
+        except Exception as exc:
+            logger.warning("[%s] 采集环预开失败: %s", side, exc)
 
     def get_joint_angles_rad(self, side: str) -> dict[str, float] | None:
 
