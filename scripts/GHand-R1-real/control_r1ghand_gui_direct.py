@@ -52,6 +52,8 @@ try:
 except ImportError:
     HAS_GHAND_SDK = False
 
+from error_analyzer import ErrorAnalyzer
+
 
 def _diag(msg: str) -> None:
     """Append a diagnostic line to ghand_diag.log (no-op if SDK missing)."""
@@ -200,24 +202,33 @@ SHM_STATE_NAME = CONFIG.hardware.shm.state_name
 SHM_CMD_SIZE   = CONFIG.hardware.shm.cmd_size
 SHM_STATE_SIZE = CONFIG.hardware.shm.state_size
 SHM_JOINT_COUNT = CONFIG.hardware.shm.joint_count
+# state shm 尾部的心跳槽（第 14 个 float）：桥每拍自增，见 r1_arm_json_bridge.cpp
+SHM_STATE_HEARTBEAT_OFF = SHM_JOINT_COUNT * 4
+HOME_Q_FILE = CONFIG.paths.runtime.home_q_file  # 设置原点后持久化（含腰 yaw）
 _shm_cmd_fd: int | None = None
 _shm_cmd: mmap.mmap | None = None
 _shm_state_fd: int | None = None
 _shm_state: mmap.mmap | None = None
 _shm_counter: int = 0
 _shm_targets: list[float] = [0.0] * SHM_JOINT_COUNT
+_arm_targets_valid: bool = False  # 只有成功从真机状态对齐过一次，才允许下发 shm 目标
 
 def _init_shm() -> None:
 
-    global _shm_cmd_fd, _shm_cmd, _shm_state_fd, _shm_state, _shm_targets
+    global _shm_cmd_fd, _shm_cmd, _shm_state_fd, _shm_state, _shm_targets, _arm_targets_valid
     try:
+        # 尺寸已正确时不要 ftruncate：它会刷新 state 文件的 mtime，
+        # 破坏“桥是否还在 2kHz 写状态”的新鲜度判断（见 _state_is_fresh）。
         _shm_cmd_fd = os.open("/dev/shm" + SHM_CMD_NAME, os.O_RDWR | os.O_CREAT)
-        os.ftruncate(_shm_cmd_fd, SHM_CMD_SIZE)
+        if os.fstat(_shm_cmd_fd).st_size != SHM_CMD_SIZE:
+            os.ftruncate(_shm_cmd_fd, SHM_CMD_SIZE)
         _shm_cmd = mmap.mmap(_shm_cmd_fd, SHM_CMD_SIZE, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)
         _shm_state_fd = os.open("/dev/shm" + SHM_STATE_NAME, os.O_RDWR | os.O_CREAT)
-        os.ftruncate(_shm_state_fd, SHM_STATE_SIZE)
+        if os.fstat(_shm_state_fd).st_size != SHM_STATE_SIZE:
+            os.ftruncate(_shm_state_fd, SHM_STATE_SIZE)
         _shm_state = mmap.mmap(_shm_state_fd, SHM_STATE_SIZE, mmap.MAP_SHARED, mmap.PROT_READ)
         _shm_targets = [0.0] * SHM_JOINT_COUNT
+        _arm_targets_valid = False
     except Exception as e:
         print(f"[shm] init failed: {e}")
 
@@ -310,12 +321,40 @@ def read_arm_shm_state() -> dict[str, float] | None:
         return None
     try:
         _shm_state.seek(0)
-        values = struct.unpack('f' * SHM_JOINT_COUNT, _shm_state.read(SHM_STATE_SIZE))
+        # 只解包前 13 个 float；state shm 尾部还有桥每拍自增的心跳槽（第 14 个 float）
+        values = struct.unpack('f' * SHM_JOINT_COUNT,
+                               _shm_state.read(SHM_JOINT_COUNT * 4))
         idx_to_name = {v: k for k, v in _R1_SHM_JOINT_IDX.items()}
         return {idx_to_name[i]: values[i] for i in range(13) if i in idx_to_name}
     except Exception as e:
         print(f"[shm] read state failed: {e}")
         return None
+
+def _state_is_fresh(max_age_s: float = 1.0) -> bool:
+    """桥以 2kHz 更新 state shm，并在末尾心跳槽每拍自增。
+
+    不能用文件 mtime 判断：mmap 写不更新 tmpfs 的 mtime（实测确认），
+    旧实现导致新鲜度校验在桥启动 1 秒后永远失败。心跳槽两次读数
+    不等 ⇒ 桥还在写。防止把“上一次会话留下的旧位姿”当成当前
+    真机位姿下发 → 机器人甩动。
+    """
+    try:
+        if _shm_state is not None and SHM_STATE_SIZE >= (SHM_JOINT_COUNT + 1) * 4:
+            _shm_state.seek(SHM_STATE_HEARTBEAT_OFF)
+            b1 = _shm_state.read(4)
+            time.sleep(0.12)
+            _shm_state.seek(SHM_STATE_HEARTBEAT_OFF)
+            b2 = _shm_state.read(4)
+            if len(b1) == 4 and len(b2) == 4:
+                h1 = struct.unpack('f', b1)[0]
+                h2 = struct.unpack('f', b2)[0]
+                return h1 != h2
+        # 旧版桥（无心跳槽，state 仍为 52 字节）：退回 mtime 判断
+        age = time.time() - os.stat("/dev/shm" + SHM_STATE_NAME).st_mtime
+        return age < max_age_s
+    except (OSError, struct.error):
+        return False
+
 
 def write_arm_shm_off() -> None:
 
@@ -632,8 +671,14 @@ class R1GHandDirectGUI:
         self._pico_waist_step = 0.1
         self._rbtn_a_prev = False
         self._rbtn_b_prev = False
+        # 返回原点时腰是否参与恢复：仅当"成功同步过真机腰"或"有持久化原点(含腰)"
+        # 时才为真。防止用 0.0 默认值驱动腰 → 躯干被误转 ~91°。
+        self._pico_waist_restore = False
+        self._pico_waist_synced = False
+        self._saved_home_waist: float | None = None
 
         self._home_q: list[float] | None = list(_FIXED_HOME_Q[:10])
+        self._load_home_file()
         self._pico_timer_id: str | None = None
         self._lp_trigger_held = False
         self._lp_trigger_since: float | None = None
@@ -697,6 +742,12 @@ class R1GHandDirectGUI:
         self._hw_last_send: dict[str, float] = {"left": 0.0, "right": 0.0}
         self._hw_pending: dict[str, bool] = {"left": False, "right": False}
         self._hw_min_interval: float = 1.0 / 30.0
+
+        # 错误分析（核心逻辑在 error_analyzer.py；窗口打开时才惰性创建）
+        self._err_analyzer: ErrorAnalyzer | None = None
+        self._err_window: tk.Toplevel | None = None
+        self._err_after_id: str | None = None
+        self._err_paused = False
         _hw_cfg = _load_hw_config()
         self._hw_adapter: str = _hw_cfg["adapter"]
         self._hw_slave_offset: int = _hw_cfg["slave_offset"]
@@ -794,9 +845,162 @@ class R1GHandDirectGUI:
         self._hw_enabled["left"] = False
         self._hw_enabled["right"] = False
 
+        if self._err_after_id is not None:
+            try:
+                self.root.after_cancel(self._err_after_id)
+            except Exception:
+                pass
+            self._err_after_id = None
+        if self._err_window is not None:
+            try:
+                self._err_window.destroy()
+            except tk.TclError:
+                pass
+            self._err_window = None
+        if self._err_analyzer is not None:
+            self._err_analyzer.stop()
+            self._err_analyzer = None
+
         write_arm_shm_off()
         _cleanup_shm()
         self.root.destroy()
+
+
+    # ---------------- 错误分析窗口（error_analyzer.py 薄封装） ----------------
+
+    def _err_hand_status(self, side: str):
+        """error_analyzer 注入回调：手部状态快照（未连接/未启用返回 None）。"""
+        mgr = self._hw_mgr
+        if mgr is None or not self._hw_enabled.get(side, False):
+            return None
+        return mgr.get_hand_status(side)
+
+    def _open_error_window(self):
+        if self._err_window is not None and self._err_window.winfo_exists():
+            self._err_window.lift()
+            return
+        if self._err_analyzer is None:
+            self._err_analyzer = ErrorAnalyzer(hand_status_cb=self._err_hand_status)
+            self._err_analyzer.start()
+
+        win = tk.Toplevel(self.root)
+        win.title("错误分析")
+        win.geometry("760x480")
+        self._err_window = win
+        self._err_paused = False
+
+        status_row = ttk.Frame(win)
+        status_row.pack(fill=tk.X, padx=6, pady=4)
+        self._err_status_var = tk.StringVar(value="运行中")
+        self._err_status_label = ttk.Label(status_row, textvariable=self._err_status_var,
+                                           foreground="green")
+        self._err_status_label.pack(side=tk.LEFT, padx=2)
+        ttk.Button(status_row, text="⏸ 暂停",
+                   command=self._err_toggle_pause).pack(side=tk.LEFT, padx=2)
+        ttk.Button(status_row, text="清除手部故障",
+                   command=self._err_clear_hand_faults).pack(side=tk.LEFT, padx=2)
+        ttk.Button(status_row, text="关闭",
+                   command=self._err_close_window).pack(side=tk.LEFT, padx=2)
+
+        text_frame = ttk.Frame(win)
+        text_frame.pack(fill=tk.BOTH, expand=True, padx=6, pady=(0, 6))
+        self._err_text = tk.Text(text_frame, wrap="word", state="disabled",
+                                 font=("TkDefaultFont", 10))
+        sb = ttk.Scrollbar(text_frame, command=self._err_text.yview)
+        self._err_text.configure(yscrollcommand=sb.set)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self._err_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        self._err_text.tag_configure("fault", foreground="#c62828")
+        self._err_text.tag_configure("warn", foreground="#e65100")
+        self._err_text.tag_configure("recover", foreground="#2e7d32")
+        self._err_text.tag_configure("info", foreground="#555555")
+        self._err_text.tag_configure("op", foreground="#1565c0")
+        self._err_text.tag_configure("heartbeat", foreground="#888888")
+
+        win.protocol("WM_DELETE_WINDOW", self._err_close_window)
+        self._poll_error_queue()
+
+    def _poll_error_queue(self):
+        """after() 轮询消费分析消息（窗口销毁后自动停，仿 _pico_idle_poll）。"""
+        win = self._err_window
+        if win is None or not win.winfo_exists():
+            return
+        an = self._err_analyzer
+        if an is not None and not self._err_paused:
+            for line, tag in an.drain(100):
+                self._err_append(line, tag)
+        self._err_after_id = win.after(500, self._poll_error_queue)
+
+    def _err_append(self, line: str, tag: str):
+        text = self._err_text
+        text.configure(state="normal")
+        text.insert(tk.END, line + "\n", (tag,))
+        # 环形裁剪：超过 500 行删最旧（仿 PICO 桥输出滚动缓冲）
+        n = int(text.index("end-1c").split(".")[0])
+        if n > 500:
+            text.delete("1.0", f"{n - 500 + 1}.0")
+        text.see(tk.END)
+        text.configure(state="disabled")
+        if not self._err_paused:
+            self._err_status_var.set(f"运行中 · 最后更新 {time.strftime('%H:%M:%S')}")
+
+    def _err_clear_hand_faults(self):
+        an = self._err_analyzer
+        mgr = self._hw_mgr
+        if an is None:
+            return
+        if mgr is None:
+            an.emit(f"{time.strftime('%H:%M:%S')} 【操作】清除手部故障: "
+                    f"手硬件管理器未初始化，跳过", "op")
+            return
+        for side in ("left", "right"):
+            label = "左手" if side == "left" else "右手"
+            if not self._hw_enabled.get(side, False):
+                an.emit(f"{time.strftime('%H:%M:%S')} 【操作】{label}: 未连接，跳过", "op")
+                continue
+            try:
+                ok = mgr.clear_hand_faults(side)
+            except Exception as exc:
+                an.emit(f"{time.strftime('%H:%M:%S')} 【操作】{label}: "
+                        f"清除故障异常 {exc}", "warn")
+                continue
+            an.emit(f"{time.strftime('%H:%M:%S')} 【操作】{label}: 清除故障指令"
+                    f"{'已发送' if ok else '发送失败'}", "op" if ok else "warn")
+
+    def _err_toggle_pause(self):
+        an = self._err_analyzer
+        if an is None:
+            return
+        if self._err_paused:
+            an.start()
+            self._err_paused = False
+            self._err_status_var.set("运行中")
+            self._err_status_label.config(foreground="green")
+        else:
+            an.stop()
+            self._err_paused = True
+            self._err_status_var.set("已暂停")
+            self._err_status_label.config(foreground="darkorange")
+
+    def _err_close_window(self):
+        """关窗即停止分析器（分析器生命周期与窗口绑定，重开窗口重建）。"""
+        if self._err_after_id is not None:
+            try:
+                self.root.after_cancel(self._err_after_id)
+            except Exception:
+                pass
+            self._err_after_id = None
+        win = self._err_window
+        if win is not None:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+            self._err_window = None
+        if self._err_analyzer is not None:
+            self._err_analyzer.stop()
+            self._err_analyzer = None
 
 
     def _on_slider(self, name: str):
@@ -816,7 +1020,7 @@ class R1GHandDirectGUI:
         self.grip_right_label_var.set("R:0%")
         self._programmatic = False
 
-        if self.arm_sync_enabled and name in R1_SDK_JOINT_NAMES:
+        if self.arm_sync_enabled and name in R1_SDK_JOINT_NAMES and _arm_targets_valid:
             write_arm_shm(name, val)
 
         self._schedule_hw_publish(name)
@@ -855,6 +1059,10 @@ class R1GHandDirectGUI:
         if not self.arm_sync_enabled:
             self._set_head_ref_status("请先勾选「同步真机 R1」", "red")
             print("[HEAD REF] 未下发：请先勾选「同步真机 R1」。")
+            return
+        if not _arm_targets_valid:
+            self._set_head_ref_status("同步目标无效（桥未运行？），已禁止下发", "red")
+            print("[HEAD REF] 未下发：同步目标无效（桥未运行或状态全零），避免机器人甩动。")
             return
         if not HEAD_REF_FILE.exists():
             self._set_head_ref_status("还没有参考位，先点「记住当前位为参考位」", "red")
@@ -1066,25 +1274,38 @@ class R1GHandDirectGUI:
             self._programmatic = False
 
         if self.arm_sync_enabled and arm_preset:
-            for name, rad in self.targets.items():
-                if name in R1_SDK_JOINT_NAMES:
-                    idx = _R1_SHM_JOINT_IDX.get(name, -1)
-                    if idx >= 0:
-                        _shm_targets[idx] = max(-3.8, min(3.8, float(rad)))
-            _flush_shm()
+            if _arm_targets_valid:
+                for name, rad in self.targets.items():
+                    if name in R1_SDK_JOINT_NAMES:
+                        idx = _R1_SHM_JOINT_IDX.get(name, -1)
+                        if idx >= 0:
+                            _shm_targets[idx] = max(-3.8, min(3.8, float(rad)))
+                _flush_shm()
+            else:
+                print("[GUI] preset 未下发：同步目标无效（桥未运行或状态全零）")
         self._schedule_hw_full_sync()
 
 
     def _on_arm_sync_toggle(self):
+        global _arm_targets_valid
         self.arm_sync_enabled = self.arm_sync_var.get()
         if self.arm_sync_enabled:
             self.arm_sync_label.config(text="开", foreground="red")
 
 
             real_q = read_arm_shm_state()
-            if real_q:
+            fresh = _state_is_fresh()
+            # 三重校验：读到数据 + 非全零 + 数据新鲜（桥还在 2kHz 写心跳）。
+            # 任意一条不满足就禁止下发目标——否则 _shm_targets 里的零/旧值
+            # 会在下一次 flush 时整体下发，桥会以最高 ~8rad/s 把手臂甩向零位。
+            if (real_q
+                    and not all(abs(v) < 1e-6 for v in real_q.values())
+                    and fresh):
 
-                self._pico_original_waist_yaw = float(real_q.get("waist_yaw_joint", 0.0))
+                # 腰恢复目标：优先持久化原点(含腰)，否则用本次同步捕获的真机腰
+                if self._saved_home_waist is None:
+                    self._pico_original_waist_yaw = float(real_q.get("waist_yaw_joint", 0.0))
+                self._pico_waist_synced = True
                 self._programmatic = True
                 try:
                     snapped = 0
@@ -1101,8 +1322,22 @@ class R1GHandDirectGUI:
                         print(f"[GUI] arm sync ON — snapped {snapped} sliders to real robot positions")
                 finally:
                     self._programmatic = False
+                _arm_targets_valid = True
+                # 目标=当前位姿，桥不会动；但主动对齐一次计数器和目标向量，
+                # 防止之后任意 flush（滑块/预设/回参考位）携带旧的零目标。
+                _flush_shm(mode=1)
             else:
-                print("[GUI] arm sync ON — warning: could not read robot state, sliders NOT snapped")
+                _arm_targets_valid = False
+                self.arm_sync_label.config(text="开⚠", foreground="orange")
+                if real_q is None:
+                    reason = "读不到状态共享内存（桥未运行？）"
+                elif all(abs(v) < 1e-6 for v in real_q.values()):
+                    reason = "机器人状态全零（未上电或 DDS 无数据）"
+                else:
+                    reason = "状态内存超时（桥 2kHz 心跳缺失）"
+                print(f"[GUI] arm sync ON — ERROR: 同步失败：{reason}"
+                      "已禁止下发目标，避免机器人甩动。")
+                self.pico_status_var.set(f"同步失败：{reason}")
 
             self._start_arm_sync_timer()
         else:
@@ -1126,7 +1361,7 @@ class R1GHandDirectGUI:
         if self.arm_sync_enabled and self._arm_sync_timer_running:
 
 
-            if not self._pico_enabled:
+            if not self._pico_enabled and _arm_targets_valid:
                 name = self._last_dragged_arm_joint
                 if name and name in self.targets:
                     write_arm_shm(name, self.targets[name])
@@ -1756,6 +1991,13 @@ class R1GHandDirectGUI:
             self.arm_sync_var.set(True)
             self._on_arm_sync_toggle()
 
+        if not _arm_targets_valid:
+            print("[PICO] ERROR: 桥未运行或状态无效，无法启动遥操作（已阻止下发，避免甩动）。")
+            self.pico_status_var.set("无法启动：桥未运行/状态无效")
+            self.arm_sync_var.set(False)
+            self._on_arm_sync_toggle()
+            return
+
 
         if not self._pico_paused:
             state = read_arm_shm_state()
@@ -1818,7 +2060,17 @@ class R1GHandDirectGUI:
         else:
             start_q = list(_shm_targets[:10])
 
-        print(f"[PICO] Returning to origin: L={[round(v,2) for v in target_q[:5]]} R={[round(v,2) for v in target_q[5:]]}")
+        # 腰恢复目标优先级：持久化原点(含腰) > 成功同步过的真机腰 > 不驱动腰(保持当前)。
+        # 绝不能用 0.0 默认值：同步未成功时曾把躯干误转 ~91°。
+        if self._saved_home_waist is not None:
+            self._pico_original_waist_yaw = float(self._saved_home_waist)
+            self._pico_waist_restore = True
+        else:
+            self._pico_waist_restore = self._pico_waist_synced
+        waist_desc = (f"restore→{self._pico_original_waist_yaw:.2f}"
+                      if self._pico_waist_restore else "hold")
+        print(f"[PICO] Returning to origin: L={[round(v,2) for v in target_q[:5]]} "
+              f"R={[round(v,2) for v in target_q[5:]]} waist={waist_desc}")
         self.pico_status_var.set("回原点中...")
         self._pico_return_tick(target_q, start_q, 0)
 
@@ -1894,10 +2146,12 @@ class R1GHandDirectGUI:
                 if i < len(_shm_targets):
                     _shm_targets[i] = float(target_q[i])
 
-            if len(_shm_targets) > 12:
+            # 腰只在有效性标志为真时才写入目标（否则保持遥操结束时的当前腰位）
+            if self._pico_waist_restore and len(_shm_targets) > 12:
                 _shm_targets[12] = self._pico_original_waist_yaw
                 self.targets["waist_yaw_joint"] = self._pico_original_waist_yaw
-            self._pico_waist_yaw = self._pico_original_waist_yaw
+            if self._pico_waist_restore:
+                self._pico_waist_yaw = self._pico_original_waist_yaw
 
             self._programmatic = True
             try:
@@ -1928,7 +2182,8 @@ class R1GHandDirectGUI:
             if i < len(_shm_targets):
                 _shm_targets[i] = start_q[i] + (target_q[i] - start_q[i]) * alpha
 
-        if len(_shm_targets) > 12:
+        # 腰只在有效性标志为真时才参与插值（否则保持当前腰位不动）
+        if self._pico_waist_restore and len(_shm_targets) > 12:
             _shm_targets[12] = self._pico_waist_yaw + (self._pico_original_waist_yaw - self._pico_waist_yaw) * alpha
             self.targets["waist_yaw_joint"] = _shm_targets[12]
 
@@ -1949,17 +2204,61 @@ class R1GHandDirectGUI:
         self.root.after(33, lambda: self._pico_return_tick(target_q, start_q, steps + 1))
 
 
+    def _load_home_file(self):
+        """启动时读回持久化的原点（🏠 设置原点时保存，含腰 yaw）。
+
+        GUI 重启后无需重新同步/设置，返回原点仍回自定义位姿。
+        """
+        try:
+            if not HOME_Q_FILE.exists():
+                print("[HOME] 无持久化原点文件，使用默认位姿")
+                return
+            data = json.loads(HOME_Q_FILE.read_text(encoding="utf-8"))
+            arm_q = data.get("arm_q")
+            waist = data.get("waist_yaw")
+            if not (isinstance(arm_q, list) and len(arm_q) == 10
+                    and all(isinstance(v, (int, float)) for v in arm_q)):
+                print(f"[HOME] 原点文件 arm_q 格式不对，忽略: {HOME_Q_FILE}")
+                return
+            self._home_q = [float(v) for v in arm_q]
+            self._pico_original_q = list(self._home_q)
+            if isinstance(waist, (int, float)):
+                self._saved_home_waist = float(waist)
+            waist_str = (f"{self._saved_home_waist:.2f}"
+                         if self._saved_home_waist is not None else "无")
+            print(f"[HOME] 已加载持久化原点: L={[round(v,2) for v in self._home_q[:5]]} "
+                  f"R={[round(v,2) for v in self._home_q[5:]]} waist={waist_str}")
+        except Exception as e:
+            print(f"[HOME] 读取原点文件失败（忽略）: {e}")
+
     def _set_home(self):
 
         state = read_arm_shm_state()
         if not state:
             print("[HOME] 读不到机器人状态，无法设置原点（bridge 未运行？）")
+            self.pico_status_var.set("设置原点失败：读不到状态")
+            return
+        if not _state_is_fresh():
+            print("[HOME] 状态内存超时，无法设置原点（桥 2kHz 心跳缺失）")
+            self.pico_status_var.set("设置原点失败：状态超时")
             return
         self._home_q = [state.get(n, 0.0) for n in R1_SDK_JOINT_NAMES[:10]]
         self._pico_original_q = list(self._home_q)
+        self._saved_home_waist = float(state.get("waist_yaw_joint", 0.0))
+        try:
+            HOME_Q_FILE.parent.mkdir(parents=True, exist_ok=True)
+            HOME_Q_FILE.write_text(
+                json.dumps(
+                    {"arm_q": [round(v, 6) for v in self._home_q],
+                     "waist_yaw": round(self._saved_home_waist, 6)},
+                    ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        except Exception as e:
+            print(f"[HOME] 原点文件写入失败: {e}")
         print(f"[HOME] 原点已设为当前位姿: L={[round(v,2) for v in self._home_q[:5]]} "
-              f"R={[round(v,2) for v in self._home_q[5:]]}")
-        self.pico_status_var.set("原点已设置 ✓")
+              f"R={[round(v,2) for v in self._home_q[5:]]} "
+              f"waist={self._saved_home_waist:.2f}")
+        self.pico_status_var.set("原点已设置 ✓（已持久化，含腰）")
 
     def _go_home(self):
 
@@ -1984,12 +2283,21 @@ class R1GHandDirectGUI:
         if state:
             start_q = [state.get(n, 0.0) for n in R1_SDK_JOINT_NAMES[:10]]
             self._pico_waist_yaw = float(state.get("waist_yaw_joint", 0.0))
+            # 腰目标优先级：持久化原点(含腰) > 成功同步过的真机腰 > 不驱动腰(保持当前)。
+            # 绝不能用 0.0 默认值：同步未成功时曾把躯干误转 ~91°。
+            if self._saved_home_waist is not None:
+                self._pico_original_waist_yaw = float(self._saved_home_waist)
+                self._pico_waist_restore = True
+            else:
+                self._pico_waist_restore = self._pico_waist_synced
         else:
             start_q = list(_shm_targets[:10])
+            self._pico_waist_restore = False   # 状态不可用：本次回原点不驱动腰
 
-
+        waist_desc = (f"restore→{self._pico_original_waist_yaw:.2f}"
+                      if self._pico_waist_restore else "hold")
         print(f"[HOME] 返回原点: L={[round(v,2) for v in target_q[:5]]} "
-              f"R={[round(v,2) for v in target_q[5:]]}")
+              f"R={[round(v,2) for v in target_q[5:]]} waist={waist_desc}")
         self._pico_stopping = True
         self._pico_enabled = False
         self.pico_status_var.set("回原点中...")
@@ -2582,6 +2890,11 @@ class R1GHandDirectGUI:
             print("[PICO PLAY] Enabling arm sync...")
             self.arm_sync_var.set(True)
             self._on_arm_sync_toggle()
+
+        if not _arm_targets_valid:
+            print("[PICO PLAY] ERROR: 桥未运行或状态无效，无法回放（已阻止下发，避免甩动）。")
+            self.pico_play_status_var.set("无法回放：桥未运行/状态无效")
+            return
 
         self._pico_play_speed = self.pico_play_speed_var.get()
         self._pico_playing = True
@@ -3728,8 +4041,10 @@ class R1GHandDirectGUI:
         self._build_video_ui()
 
 
-        nb = ttk.Notebook(self._page)
-        nb.pack(fill=tk.BOTH, expand=True, **pad)
+        nb_row = ttk.Frame(self._page)
+        nb_row.pack(fill=tk.BOTH, expand=True, **pad)
+        nb = ttk.Notebook(nb_row)
+        nb.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.arm_tab = ttk.Frame(nb)
         self.left_hand_tab = ttk.Frame(nb)
         self.right_hand_tab = ttk.Frame(nb)
@@ -3737,16 +4052,15 @@ class R1GHandDirectGUI:
         nb.add(self.left_hand_tab, text="左手 (13自由度)")
         nb.add(self.right_hand_tab, text="右手 (13自由度)")
 
-
-        for tab, side in [(self.left_hand_tab, "left"), (self.right_hand_tab, "right")]:
-            btn_frame = ttk.Frame(tab)
-            btn_frame.pack(fill=tk.X, padx=4, pady=4)
-            ttk.Button(btn_frame, text=f"✋ {side.title()} Open",
-                       command=lambda s=side: self._apply_preset(None, "open" if s == "left" else None, "open" if s == "right" else None)
-                       ).pack(side=tk.LEFT, padx=2)
-            ttk.Button(btn_frame, text=f"✊ {side.title()} Grasp",
-                       command=lambda s=side: self._apply_preset(None, "grasp" if s == "left" else None, "grasp" if s == "right" else None)
-                       ).pack(side=tk.LEFT, padx=2)
+        # 错误分析：与「右手 (13自由度)」标签页平齐，放在标签栏右侧
+        _err_style = ttk.Style()
+        _err_style.configure("Danger.TButton", foreground="white",
+                             background="#d32f2f", font=("", 10, "bold"))
+        _err_style.map("Danger.TButton",
+                       background=[("active", "#b71c1c"), ("pressed", "#8b0000")])
+        ttk.Button(nb_row, text="错误分析",
+                   command=self._open_error_window, style="Danger.TButton"
+                   ).pack(side=tk.LEFT, anchor="n", padx=(4, 0), pady=(2, 0))
 
         head_ref_frame = ttk.LabelFrame(self.arm_tab, text="标定参考位（头部+腰部，手眼标定用）")
         head_ref_frame.pack(fill=tk.X, padx=4, pady=4)
