@@ -72,7 +72,7 @@ class ShmConfig:
 
 @dataclass(frozen=True)
 class HardwareConfig:
-    tpdo_sizes: tuple[int, int]
+    tpdo_sizes: tuple[int, ...]
     adapter: str
     slave_offset: int
     joint_base_to_ghand_id: dict[str, int]
@@ -314,7 +314,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
             ),
         ),
         hardware=HardwareConfig(
-            tpdo_sizes=(int(hardware["tpdo_sizes"][0]), int(hardware["tpdo_sizes"][1])),
+            tpdo_sizes=tuple(int(v) for v in hardware["tpdo_sizes"]),
             adapter=str(hardware["adapter"]),
             slave_offset=int(hardware["slave_offset"]),
             joint_base_to_ghand_id=joint_base_to_ghand_id,

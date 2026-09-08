@@ -1,4 +1,4 @@
-tpdo_sizes: [636, 708]
+tpdo_sizes: [636, 642, 666, 708]
 
 adapter: eno1
 slave_offset: 0

@@ -1243,7 +1243,8 @@ class R1GHandDirectGUI:
                   + ("（手接在分支器后，第一只手之前的从站数）" if offset else ""))
             print("[HW] 连接时会自动按手识别从站，可勾选同步左手/右手。")
         else:
-            print("[HW] 未检测到 GHand5 手 (input 应为 636/708 字节)。"
+            _sizes = "/".join(str(s) for s in CONFIG.hardware.tpdo_sizes)
+            print(f"[HW] 未检测到 GHand5 手 (input 应为 {_sizes} 字节)。"
                   "手卡在 INIT 或分支器报错时，请断手部 24V 供电 10 秒后重新上电、"
                   "重插网线再试。")
 
