@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <fcntl.h>
 #include <iostream>
@@ -30,13 +31,32 @@ static const std::string SHM_STATE_NAME = "/r1ghand_bridge_state";
 
 
 struct ShmData {
-    volatile int32_t active;         
-    volatile int32_t write_counter;  
-    volatile float   targets[13];    
+    volatile int32_t active;
+    volatile int32_t write_counter;
+    volatile float   targets[13];
 };
+
+// 状态 SHM 布局(向后兼容):
+//   q[13] 仍在前 52 字节 —— hand_eye_calib/common.py 的 read_arm_state() 只读这段,
+//   改动不影响旧读者;其后依次追加 dq[13]、tau[13]。
+//   t_ns 为 u64(需 8 字节对齐,3×52=156 后补 4B 到 160),seq 最后写 = 快照提交标记。
+//   总大小 176B,对应 python struct "<13f13f13f4x2Q"。见下方 static_assert。
 
 
 constexpr int NUM_MOTORS = 13;
+
+// 状态 SHM 结构:见上方布局注释(q 前缀 52B 与旧版一致)。
+struct R1StateShm {
+    float q[NUM_MOTORS];
+    float dq[NUM_MOTORS];
+    float tau[NUM_MOTORS];
+    uint32_t _pad;
+    volatile uint64_t t_ns;   // steady_clock 单调纳秒
+    volatile uint64_t seq;    // 帧序号,最后写 = 提交标记
+};
+static_assert(sizeof(R1StateShm) == 13 * 4 * 3 + 4 + 16,
+              "R1StateShm 布局改变会影响 python 读者,需同步改 struct 格式");
+
 constexpr std::array<int, NUM_MOTORS> DDS_IDX = {
     15, 16, 17, 18, 19,   
     22, 23, 24, 25, 26,   
@@ -81,24 +101,30 @@ inline uint32_t Crc32Core(uint32_t *ptr, uint32_t len) {
 
 struct {
     std::array<float, NUM_MOTORS> current_q{};
+    std::array<float, NUM_MOTORS> current_dq{};
+    std::array<float, NUM_MOTORS> current_tau{};
     std::array<float, NUM_MOTORS> target_q{};
-    std::array<float, NUM_MOTORS> q_ref{};      
+    std::array<float, NUM_MOTORS> q_ref{};
     bool state_ready = false;
     uint8_t mode_machine = 0;
     int counter = 0;
-    int last_shm_counter = 0;  
-    int last_active = 0;       
+    int last_shm_counter = 0;
+    int last_active = 0;
 } g_state;
 
 ChannelPublisherPtr<LowCmd_> g_pub;
-volatile float *g_shm_state = nullptr;   
+volatile R1StateShm *g_shm_state = nullptr;
 
 
 void OnLowState(const void *msg_ptr) {
     auto *ls = static_cast<const LowState_ *>(msg_ptr);
     if (ls->crc() != Crc32Core((uint32_t *)ls, (sizeof(LowState_) >> 2) - 1)) return;
-    for (int i = 0; i < NUM_MOTORS; ++i)
-        g_state.current_q[i] = ls->motor_state()[DDS_IDX[i]].q();
+    for (int i = 0; i < NUM_MOTORS; ++i) {
+        const auto &m = ls->motor_state()[DDS_IDX[i]];
+        g_state.current_q[i]   = m.q();
+        g_state.current_dq[i]  = m.dq();
+        g_state.current_tau[i] = m.tau_est();   // 力矩估计(hg MotorState_ 无 tau(),该名在新版 SDK 已改名)
+    }
     g_state.state_ready = true;
     g_state.mode_machine = ls->mode_machine();
 
@@ -146,8 +172,14 @@ void ControlAndWrite() {
 
 
     if (g_shm_state) {
-        for (int i = 0; i < NUM_MOTORS; ++i)
-            g_shm_state[i] = g_state.current_q[i];
+        auto t = std::chrono::steady_clock::now().time_since_epoch().count();
+        for (int i = 0; i < NUM_MOTORS; ++i) {
+            g_shm_state->q[i]   = g_state.current_q[i];
+            g_shm_state->dq[i]  = g_state.current_dq[i];
+            g_shm_state->tau[i] = g_state.current_tau[i];
+        }
+        g_shm_state->t_ns = (uint64_t)t;
+        g_shm_state->seq++;   // seq 最后写:读者以它作为快照提交标记
     }
 
 
@@ -244,12 +276,12 @@ int main(int argc, char const *argv[]) {
 
     int state_fd = shm_open(SHM_STATE_NAME.c_str(), O_RDWR | O_CREAT, 0666);
     if (state_fd >= 0) {
-        ftruncate(state_fd, 13 * sizeof(float));
-        g_shm_state = static_cast<float*>(mmap(NULL, 13 * sizeof(float),
+        ftruncate(state_fd, sizeof(R1StateShm));
+        g_shm_state = static_cast<volatile R1StateShm*>(mmap(NULL, sizeof(R1StateShm),
             PROT_READ | PROT_WRITE, MAP_SHARED, state_fd, 0));
         close(state_fd);
         if (g_shm_state == MAP_FAILED) g_shm_state = nullptr;
-        else memset((void*)g_shm_state, 0, 13 * sizeof(float));
+        else memset((void*)g_shm_state, 0, sizeof(R1StateShm));
     } else {
         std::cerr << "[bridge] shm_open state failed (sync feedback disabled)" << std::endl;
     }
