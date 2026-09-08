@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import math
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -102,6 +103,7 @@ class HandHardwareManager:
         self._ka_threads: dict[str, object] = {}
         self._ka_stop: dict[str, object] = {}
         self._joint_feedback: dict[str, dict[int, float]] = {}
+        self._hand_feedback: dict[str, dict] = {}   # 错误分析用：手级状态/错误/温度 + 关节级状态
         self._sub_ids: dict[str, object] = {}
         self._detected_hand_indices: Optional[list[int]] = None
         self._ring_warned: dict[str, bool] = {"left": False, "right": False}
@@ -188,16 +190,17 @@ class HandHardwareManager:
         indices = scan.get("hand_indices") or []
         if not indices:
             states = " ".join(
-                f"[{s['index']}]{s['name'] or '?'}(state={s['state']})"
+                f"[{s['index']}]{s['name'] or '?'}(state={s['state']},in={s['input_size']})"
                 for s in scan.get("slaves", [])
             )
             hint = ""
             if states:
-                hint = (
-                    f" 总线从站: {states}。"
-                    "从站输入为 0 字节说明手卡在 INIT 或分支器报错，"
-                    "请断手部 24V 供电 10 秒后重新上电、重插网线再试。"
-                )
+                hint = f" 总线从站: {states}。"
+                if any(s["input_size"] == 0 for s in scan.get("slaves", [])):
+                    hint += (
+                        "有从站输入为 0 字节，说明手卡在 INIT 或分支器报错，"
+                        "请断手部 24V 供电 10 秒后重新上电、重插网线再试。"
+                    )
             logger.warning(
                 "[HW] 总线上未发现 GHand5 手（input 应为 %s 字节）。"
                 "检查网卡、供电、分支器接线。%s",
@@ -492,6 +495,7 @@ class HandHardwareManager:
                 except Exception:
                     pass
             self._joint_feedback.pop(side, None)
+            self._hand_feedback.pop(side, None)
             self._ring_warned.pop(side, None)
             try:
                 close_writer(side)   # 断开后采集端会看到写端已死
@@ -742,6 +746,24 @@ class HandHardwareManager:
             logger.warning("[%s] get_joints failed: %s", side, exc)
             return None
 
+    def get_hand_status(self, side: str) -> dict | None:
+        """反馈回调缓存的手级状态快照（错误分析用）；未连接/未订阅时返回 None。
+
+        返回 dict: state/error/temperature（手级 int）+ joints（base 名 -> (state, error)）+ ts。
+        """
+        return self._hand_feedback.get(side)
+
+    def clear_hand_faults(self, side: str) -> bool:
+        """清除手部故障（EtherCAT SDO 0x2002:01=0x01）。"""
+        hand = self._hands.get(side)
+        if hand is None:
+            return False
+        try:
+            return bool(hand.fault_clearance())
+        except Exception as exc:
+            logger.error("[%s] fault_clearance failed: %s", side, exc)
+            return False
+
 
     def _make_feedback_cb(self, side: str):
 
@@ -753,6 +775,7 @@ class HandHardwareManager:
             vel = [float("nan")] * 18
             torque = [float("nan")] * 18
             n_slot = 0
+            jcache: dict[str, tuple[int, int]] = {}   # base 关节名 -> (state, error)
             for jd in getattr(data, "joints", ()) or ():
                 try:
                     ang_rad = math.radians(float(jd.angle))
@@ -767,10 +790,27 @@ class HandHardwareManager:
                     vel[idx] = sp
                     torque[idx] = tq
                     n_slot += 1
+                base = GHAND_ID_TO_BASE.get(int(jd.id))
+                if base is not None:
+                    try:
+                        jcache[base] = (int(getattr(jd, "state", 0) or 0),
+                                        int(getattr(jd, "error", 0) or 0))
+                    except Exception:
+                        pass
             if cache:
                 self._joint_feedback[side] = cache
             if n_slot:
                 self._write_ring_feedback(side, pos, vel, torque)
+            # 错误分析用快照（老固件可能缺 hand 字段，按 0 兜底）
+            hs = getattr(data, "hand", None)
+            self._hand_feedback[side] = {
+                "state": int(getattr(hs, "state", 0) or 0) if hs is not None else 0,
+                "error": int(getattr(hs, "error", 0) or 0) if hs is not None else 0,
+                "temperature": int(getattr(hs, "temperature", 0) or 0)
+                               if hs is not None else 0,
+                "joints": jcache,
+                "ts": time.monotonic(),
+            }
         return _on_data
 
     def _write_ring_feedback(self, side: str, pos, vel, torque) -> None:

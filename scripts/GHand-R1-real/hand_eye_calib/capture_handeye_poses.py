@@ -18,16 +18,20 @@
 
 操作:
   用 GUI 拖机械臂，把夹爪/腕部摆到工作空间不同位置和姿态；
-  标记随夹爪一起动，摆位姿时让它朝向相机、距镜头 0.3~0.8m 可被检出；
+  标记随夹爪一起动，摆位姿时让它朝向相机、距镜头 0.05~0.8m 可被检出；
   每摆好一个位姿 → 按 SPACE 记录一帧（机械臂位姿 + 标记位姿 + 图像快照）。
-  加 --auto 自动挑选：夹爪静止 + 与上一记录位姿平移≥5cm 或旋转≥15° + 标记
-  距离 0.3~0.8m/重投影/头腰参考位全部合格才自动记录，采满 N 组自动退出。
-  建议 15 组以上；平移跨度 ≥10cm、旋转跨度 ≥30°；位姿要覆盖后续实际作业区域。
+  加 --auto 自动挑选：夹爪停稳（--steady-window 窗内 ≥--steady-frames 帧相邻
+  平移<--steady-tra 且旋转<--steady-rot，窗口容错防单帧毛刺）→ 标记距离
+  0.05~0.8m/重投影/头腰参考位合格即自动记录；同一位置重复自动剔除
+  （与上一记录位姿 平移<5mm 且旋转<2° 跳过，--min-shift-tra/--min-shift-rot
+  可调、设 0 关闭），采满 N 组自动退出；等待原因实时打印到终端（[auto] 等待: ...）。
+  建议 20 组以上；平移跨度 ≥10cm、旋转跨度 ≥30°；位姿要覆盖后续实际作业区域。
   Q = 退出。记录文件: poses_handeye.jsonl
 """
 import argparse
 import json
 import time
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -43,32 +47,38 @@ CALIB_DIR = BASE_DIR / "calib"
 HEAD_REF_FILE = CALIB_DIR / "head_ref.json"   # GUI「记住/回参考位」按钮与本脚本共用
 
 # 自动模式（--auto）门限
-STEADY_FRAMES = 4         # 连续静止帧数: 夹爪 FK 稳定才记录，防拖拽中误拍
-STEADY_TRA_M = 0.004      # 静止判定: 相邻帧夹爪平移阈值(m)
-STEADY_ROT_DEG = 2.0      # 静止判定: 相邻帧夹爪旋转阈值(deg)
-MIN_SHIFT_TRA_M = 0.05    # 与上一已记录位姿的最小平移(m)
-MIN_SHIFT_ROT_DEG = 15.0  # 与上一已记录位姿的最小旋转(deg)
-MARKER_D_MIN, MARKER_D_MAX = 0.3, 0.8   # 标记离镜头距离范围(m)
+STEADY_FRAMES = 3         # 静止判定: 滑动窗内达标帧对数下限（容错毛刺，防拖拽中误拍）
+STEADY_WINDOW = 6         # 静止判定: 滑动窗大小(相邻帧对数)
+STEADY_TRA_M = 0.008      # 静止判定: 相邻帧夹爪平移阈值(m)
+STEADY_ROT_DEG = 3.0      # 静止判定: 相邻帧夹爪旋转阈值(deg)
+MIN_SHIFT_TRA_M = 0.005   # 同一位置重复剔除: 与上一已记录位姿的最小平移(m)（--min-shift-tra 调，0=关闭）
+MIN_SHIFT_ROT_DEG = 2.0   # 同一位置重复剔除: 与上一已记录位姿的最小旋转(deg)（--min-shift-rot 调，0=关闭）
+MARKER_D_MIN, MARKER_D_MAX = 0.05, 0.8   # 标记离镜头距离范围(m)
 MIN_SAVE_INTERVAL = 1.5   # 自动模式: 两次记录的最小间隔(秒)
 
 
-def auto_record_ok(steady_cnt, since_save, d_last_tra, d_last_rot,
+def auto_record_ok(steady_cnt, steady_win, since_save, d_last_tra, d_last_rot,
                    marker_ok, reproj_ok, dist_ok, head_ok,
-                   min_interval=MIN_SAVE_INTERVAL):
-    """自动模式: 当前帧是否值得记录 → (go, 未满足原因列表)。纯函数，便于测试。"""
+                   min_interval=MIN_SAVE_INTERVAL,
+                   min_shift_tra=MIN_SHIFT_TRA_M, min_shift_rot=MIN_SHIFT_ROT_DEG,
+                   steady_frames=STEADY_FRAMES,
+                   marker_d_min=MARKER_D_MIN, marker_d_max=MARKER_D_MAX):
+    """自动模式: 当前帧是否值得记录 → (go, 未满足原因列表)。纯函数，便于测试。
+    steady_cnt/steady_win: 滑动窗内达标帧对数/窗口大小（窗内个别毛刺帧不清零）。"""
     why = []
-    if steady_cnt < STEADY_FRAMES:
-        why.append(f"未停稳{steady_cnt}/{STEADY_FRAMES}")
+    if steady_cnt < steady_frames:
+        why.append(f"未停稳{steady_cnt}/{steady_frames}(窗{steady_win})")
     if since_save < min_interval:
         why.append("间隔中")
-    if d_last_tra < MIN_SHIFT_TRA_M and d_last_rot < MIN_SHIFT_ROT_DEG:
-        why.append("与上一位姿太近")
+    if (min_shift_tra > 0 or min_shift_rot > 0) and \
+            d_last_tra < min_shift_tra and d_last_rot < min_shift_rot:
+        why.append("同一位置重复")
     if not marker_ok:
         why.append("未检出标记")
     elif not reproj_ok:
         why.append("重投影超限")
     elif not dist_ok:
-        why.append(f"距离超{MARKER_D_MIN}~{MARKER_D_MAX}m")
+        why.append(f"距离超{marker_d_min}~{marker_d_max}m")
     if not head_ok:
         why.append("头/腰偏离参考位")
     return (not why, why)
@@ -82,14 +92,30 @@ def main():
     ap.add_argument("--id", type=int, default=0)
     ap.add_argument("--out", type=Path, default=POSES_FILE)
     ap.add_argument("--calib-dir", type=Path, default=CALIB_DIR)
-    ap.add_argument("--max-reproj", type=float, default=1.5,
+    ap.add_argument("--max-reproj", type=float, default=4.0,
                     help="ArUco 重投影误差上限(px)，超过拒绝记录")
+    ap.add_argument("--marker-d-min", type=float, default=MARKER_D_MIN,
+                    help="自动模式标记离镜头的最小距离(米)")
+    ap.add_argument("--marker-d-max", type=float, default=MARKER_D_MAX,
+                    help="自动模式标记离镜头的最大距离(米)")
     ap.add_argument("--auto", action="store_true",
                     help="自动挑选位姿（静止+与上一位姿差异+标记质量全合格自动记录）")
-    ap.add_argument("--max-samples", type=int, default=15,
+    ap.add_argument("--max-samples", type=int, default=70,
                     help="自动模式记录上限（本侧），达到后自动退出")
     ap.add_argument("--min-interval", type=float, default=MIN_SAVE_INTERVAL,
                     help="自动模式两次记录的最小间隔(秒)")
+    ap.add_argument("--min-shift-tra", type=float, default=MIN_SHIFT_TRA_M,
+                    help="自动模式与上一已记录位姿的最小平移(米)，0=关闭重复剔除")
+    ap.add_argument("--min-shift-rot", type=float, default=MIN_SHIFT_ROT_DEG,
+                    help="自动模式与上一已记录位姿的最小旋转(deg)，0=关闭重复剔除")
+    ap.add_argument("--steady-frames", type=int, default=STEADY_FRAMES,
+                    help="自动模式静止判定: 滑动窗内达标帧对数下限")
+    ap.add_argument("--steady-window", type=int, default=STEADY_WINDOW,
+                    help="自动模式静止判定: 滑动窗大小(相邻帧对数)")
+    ap.add_argument("--steady-tra", type=float, default=STEADY_TRA_M,
+                    help="自动模式静止判定: 相邻帧夹爪平移阈值(米)")
+    ap.add_argument("--steady-rot", type=float, default=STEADY_ROT_DEG,
+                    help="自动模式静止判定: 相邻帧夹爪旋转阈值(deg)")
     args = ap.parse_args()
 
     K, D = load_K_D(args.calib_dir)
@@ -111,6 +137,7 @@ def main():
     if out_file.exists():
         entries = [json.loads(l) for l in out_file.read_text().splitlines() if l.strip()]
     n = len(entries)
+    n_max = max((e.get("n", 0) for e in entries), default=0)  # 编号用最大 n+1，避免删除记录后新图片覆盖已有图片
 
     reader = StreamReader(5001)
     cv2.namedWindow("capture handeye", cv2.WINDOW_NORMAL)
@@ -120,12 +147,16 @@ def main():
     print(f"side={args.side}  ArUco={args.aruco} id={args.id}  边长={args.marker_len}m")
     print(f"已有 {n} 组记录。SPACE=记录  Q=退出")
     print("要求: 头部+腰部保持参考位（优先读 calib/head_ref.json，否则自动锁定；R 重锁并保存）、"
-          "标记（刚性固定在夹爪上）离镜头 0.3~0.8m")
+          f"标记（刚性固定在夹爪上）离镜头 {args.marker_d_min}~{args.marker_d_max}m")
     if args.auto:
-        print(f"AUTO 自动挑选: 夹爪静止{STEADY_FRAMES}帧"
-              f"(相邻帧平移<{STEADY_TRA_M * 1000:.0f}mm 且旋转<{STEADY_ROT_DEG:.0f}°) + "
-              f"与上一位姿平移≥{MIN_SHIFT_TRA_M * 100:.0f}cm 或旋转≥{MIN_SHIFT_ROT_DEG:.0f}° + "
-              f"标记距离 {MARKER_D_MIN}~{MARKER_D_MAX}m/重投影/参考位合格，"
+        shift_txt = (f"与上一位姿平移≥{args.min_shift_tra * 1000:.0f}mm "
+                     f"或旋转≥{args.min_shift_rot:.0f}° + "
+                     if (args.min_shift_tra > 0 or args.min_shift_rot > 0) else
+                     "位姿间距不限制 + ")
+        print(f"AUTO 自动挑选: 夹爪停稳({args.steady_window}窗内≥{args.steady_frames}帧 "
+              f"平移<{args.steady_tra * 1000:.0f}mm 且旋转<{args.steady_rot:.0f}°) + "
+              f"{shift_txt}"
+              f"标记距离 {args.marker_d_min}~{args.marker_d_max}m/重投影/参考位合格，"
               f"采满 {args.max_samples} 组自动退出")
     print("=" * 60)
 
@@ -137,9 +168,11 @@ def main():
     n_side = sum(1 for e in entries if e.get("side") == args.side)  # 本侧已有记录数
     head_ref = None   # 标定参考位 (pitch, yaw, waist)，首次读到关节状态时锁定，R 键重锁
     last_st = None    # 最近一次有效关节状态（供 R 键重锁参考位）
-    steady_cnt = 0    # 自动模式: 连续静止帧数
+    steady_hist = deque(maxlen=args.steady_window)  # 自动模式: 最近相邻帧对(dtra,drot)
     prev_T = None     # 自动模式: 上一帧夹爪 FK（判静止）
     last_save_t = 0.0 # 自动模式: 上一次记录时刻（防连拍）
+    last_auto_why = None       # 自动模式: 上次打印的等待原因（终端诊断）
+    last_why_print_t = 0.0     # 自动模式: 上次打印等待原因的时刻
     if HEAD_REF_FILE.exists():
         try:
             d = json.loads(HEAD_REF_FILE.read_text(encoding="utf-8"))
@@ -191,12 +224,15 @@ def main():
                                                [0, 0, 0, 1]])
                             # 鱼眼投影画轴（drawFrameAxes 走针孔投影，鱼眼下不准）
                             rv = cv2.Rodrigues(R)[0]
-                            ax, _ = cv2.fisheye.projectPoints(axis_pts, rv, t, K, D)
+                            # projectPoints 要求 (N,1,3) 三通道物点（(N,3) 会触发断言失败）
+                            ax, _ = cv2.fisheye.projectPoints(
+                                axis_pts.reshape(-1, 1, 3), rv, t, K, D)
                             ax = ax.reshape(-1, 2).astype(int)
                             for p, col in zip(ax[1:], [(0, 0, 255), (0, 255, 0), (255, 0, 0)]):
                                 cv2.line(disp, tuple(ax[0]), tuple(p), col, 3)
                             # 重投影误差（质量过滤，超限拒绝记录）
-                            proj, _ = cv2.fisheye.projectPoints(obj_pts, rv, t, K, D)
+                            proj, _ = cv2.fisheye.projectPoints(
+                                obj_pts.reshape(-1, 1, 3), rv, t, K, D)
                             reproj_px = float(np.sqrt(np.mean(
                                 np.sum((proj.reshape(-1, 2) - pts) ** 2, axis=1))))
                             cv2.putText(disp, f"id={mid} d={np.linalg.norm(t):.2f}m "
@@ -205,7 +241,7 @@ def main():
                                         0.9, (0, 255, 0), 2)
                 st = read_arm_state()
                 if st is None:
-                    steady_cnt = 0   # 自动模式: 关节状态断了 → 静止计数清零
+                    steady_hist.clear()   # 自动模式: 关节状态断了 → 静止窗清零
                     prev_T = None
                     cv2.putText(disp, "NO ARM STATE - 桥未运行", (20, 120),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
@@ -235,14 +271,13 @@ def main():
                     if args.auto:
                         q_cur = {j: float(st[j]) for j in ARM_CHAINS[args.side]}
                         T_cur = fk_torso(args.side, q_cur)
-                        if prev_T is None:
-                            steady_cnt = 0
-                        else:
+                        if prev_T is not None:
                             dtra = float(np.linalg.norm(T_cur[:3, 3] - prev_T[:3, 3]))
                             drot = rot_angle_deg(T_cur[:3, :3], prev_T[:3, :3])
-                            steady_cnt = steady_cnt + 1 if (dtra < STEADY_TRA_M
-                                                            and drot < STEADY_ROT_DEG) else 0
+                            steady_hist.append((dtra, drot))
                         prev_T = T_cur
+                        steady_good = sum(1 for a, r in steady_hist
+                                          if a < args.steady_tra and r < args.steady_rot)
                         if last_T is None:
                             d_last_tra, d_last_rot = 1e9, 1e9
                         else:
@@ -250,18 +285,29 @@ def main():
                             d_last_rot = rot_angle_deg(T_cur[:3, :3], last_T[:3, :3])
                         dist = None if T_c2m is None else float(np.linalg.norm(T_c2m[:3, 3]))
                         auto_go, auto_why = auto_record_ok(
-                            steady_cnt, time.monotonic() - last_save_t,
+                            steady_good, args.steady_window,
+                            time.monotonic() - last_save_t,
                             d_last_tra, d_last_rot,
                             marker_ok=(T_c2m is not None),
                             reproj_ok=(reproj_px is not None and reproj_px <= args.max_reproj),
-                            dist_ok=(dist is not None and MARKER_D_MIN <= dist <= MARKER_D_MAX),
-                            head_ok=(not head_bad), min_interval=args.min_interval)
+                            dist_ok=(dist is not None
+                                     and args.marker_d_min <= dist <= args.marker_d_max),
+                            head_ok=(not head_bad), min_interval=args.min_interval,
+                            min_shift_tra=args.min_shift_tra, min_shift_rot=args.min_shift_rot,
+                            steady_frames=args.steady_frames,
+                            marker_d_min=args.marker_d_min, marker_d_max=args.marker_d_max)
                         if auto_go:
                             cv2.putText(disp, "AUTO SAVING...", (20, 210),
                                         cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
                         elif auto_why:
                             cv2.putText(disp, "等待: " + "/".join(auto_why), (20, 210),
                                         cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 255), 2)
+                        if auto_why:    # 终端诊断: 原因变化时打印（≤1 次/秒）
+                            _t = time.monotonic()
+                            if auto_why != last_auto_why and _t - last_why_print_t >= 1.0:
+                                print(f"[auto] 等待: {'/'.join(auto_why)}")
+                                last_auto_why = list(auto_why)
+                                last_why_print_t = _t
                 cv2.putText(disp, f"records: {n}", (20, 180),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
             else:
@@ -311,10 +357,10 @@ def main():
                     st_rec = st                 # 自动: 直接用本帧状态（静止门限已保证稳定）
                     T_t2g = T_cur
                 q = {j: float(st_rec[j]) for j in ARM_CHAINS[args.side]}
-                img_name = f"pose_{n + 1:03d}.jpg"
+                img_name = f"pose_{n_max + 1:03d}.jpg"
                 cv2.imwrite(str(imgs_dir / img_name), frame)
                 entry = {
-                    "n": n + 1,
+                    "n": n_max + 1,
                     "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "side": args.side,
                     "img": img_name,
@@ -333,6 +379,7 @@ def main():
                 with open(out_file, "a") as f:
                     f.write(json.dumps(entry) + "\n")
                 n += 1
+                n_max += 1
                 n_side += 1
                 last_save_t = time.monotonic()
                 gx = T_t2g[:3, 3]
@@ -343,9 +390,9 @@ def main():
                 if last_T is not None:
                     dt = float(np.linalg.norm(T_t2g[:3, 3] - last_T[:3, 3]))
                     dr = rot_angle_deg(T_t2g[:3, :3], last_T[:3, :3])
-                    if dt < MIN_SHIFT_TRA_M and dr < MIN_SHIFT_ROT_DEG:
-                        print(f"    提示: 与上一位姿太接近，请平移≥{MIN_SHIFT_TRA_M * 100:.0f}cm "
-                              f"或旋转≥{MIN_SHIFT_ROT_DEG:.0f}°再录。")
+                    if dt < args.min_shift_tra and dr < args.min_shift_rot:
+                        print(f"    提示: 与上一位姿重复（平移<{args.min_shift_tra * 1000:.0f}mm "
+                              f"且旋转<{args.min_shift_rot:.0f}°），请移动后再录。")
                 last_T = T_t2g
                 if args.auto and n_side >= args.max_samples:
                     print(f"已自动采集 {n_side} 组（≥{args.max_samples}），自动退出。")
@@ -357,7 +404,7 @@ def main():
     print("-" * 60)
     print(f"共 {n} 组。下一步: python3 calibrate_handeye.py --side {args.side}")
     if n < 10:
-        print("建议 15 组以上，覆盖作业空间 + 大姿态变化。")
+        print("建议 20 组以上，覆盖作业空间 + 大姿态变化。")
 
 
 if __name__ == "__main__":
