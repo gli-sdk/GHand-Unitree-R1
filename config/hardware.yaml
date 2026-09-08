@@ -1,4 +1,6 @@
-tpdo_sizes: [636, 708]
+# GHand5 各固件版本的 TPDO 输入尺寸（与 SDK ghand5.json 的 ethercat_input_sizes 一致）。
+# 636/642：旧固件；666：A7 手（18 关节 + 全触觉）；708：部分新固件。
+tpdo_sizes: [636, 642, 666, 708]
 
 adapter: eno1
 slave_offset: 0
@@ -53,7 +55,11 @@ shm:
   cmd_name: /r1ghand_bridge_shm
   state_name: /r1ghand_bridge_state
   cmd_size: 64
-  state_size: 52
+  state_size: 56
+  # 诊断 shm（桥的增量扩展，旧版桥不创建）：头部 8B（seq/mode_machine/pad3）
+  # + 35 个电机槽 x16B（motorstate/mode/pad3/temperature i16x2/vol f32）= 568B
+  diag_name: /r1ghand_bridge_diag
+  diag_size: 568
   joint_count: 13
   joint_idx:
     left_shoulder_pitch_joint: 0

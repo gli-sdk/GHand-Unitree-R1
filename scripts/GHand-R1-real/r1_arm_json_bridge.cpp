@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <iostream>
 #include <string>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <thread>
@@ -27,13 +28,41 @@ static const std::string HG_CMD_TOPIC  = "rt/lowcmd";
 static const std::string HG_STATE_TOPIC = "rt/lowstate";
 static const std::string SHM_NAME       = "/r1ghand_bridge_shm";
 static const std::string SHM_STATE_NAME = "/r1ghand_bridge_state";
+static const std::string SHM_LIMP_NAME  = "/r1ghand_bridge_limp";
+static const std::string SHM_DIAG_NAME  = "/r1ghand_bridge_diag";
+
+// state shm 布局：13 个关节角 + 末尾 1 个心跳槽。
+// GUI 靠“心跳是否在变”判断桥是否还活着——不能用文件 mtime，
+// 因为 mmap 写不更新 tmpfs 的 mtime（实测确认）。
+constexpr int STATE_SLOTS = 14;
 
 
 struct ShmData {
-    volatile int32_t active;         
-    volatile int32_t write_counter;  
-    volatile float   targets[13];    
+    volatile int32_t active;
+    volatile int32_t write_counter;
+    volatile float   targets[13];
 };
+
+
+// 诊断共享内存布局（Python error_analyzer.py 用同一格式串 '<IB3x' + 35 x '<IB3x2hf'）：
+// 头部 8B（seq u32 每次写自增 / mode_machine u8 / pad3），
+// 电机槽 x35（motorstate u32 故障位图 / mode u8 / pad3 / temperature i16x2 / vol f32）。
+// 槽序号 = DDS motor_state() 下标；R1 真实电机 27 个，槽 14/20/21/27/28/31-34 未使用。
+struct DiagSlot {
+    volatile uint32_t motorstate;
+    volatile uint8_t  mode;
+    volatile uint8_t  pad[3];
+    volatile int16_t  temperature[2];
+    volatile float    vol;
+};
+struct DiagShm {
+    volatile uint32_t seq;
+    volatile uint8_t  mode_machine;
+    volatile uint8_t  pad[3];
+    DiagSlot          slots[35];
+};
+static_assert(sizeof(DiagSlot) == 16, "DiagSlot must be 16 bytes");
+static_assert(sizeof(DiagShm)  == 568, "DiagShm must be 568 bytes");
 
 
 constexpr int NUM_MOTORS = 13;
@@ -82,7 +111,8 @@ inline uint32_t Crc32Core(uint32_t *ptr, uint32_t len) {
 struct {
     std::array<float, NUM_MOTORS> current_q{};
     std::array<float, NUM_MOTORS> target_q{};
-    std::array<float, NUM_MOTORS> q_ref{};      
+    std::array<float, NUM_MOTORS> q_ref{};
+    std::array<int32_t, NUM_MOTORS> last_limp_flags{};
     bool state_ready = false;
     uint8_t mode_machine = 0;
     int counter = 0;
@@ -91,7 +121,11 @@ struct {
 } g_state;
 
 ChannelPublisherPtr<LowCmd_> g_pub;
-volatile float *g_shm_state = nullptr;   
+volatile float *g_shm_state = nullptr;
+volatile int32_t *g_shm_limp = nullptr;   // per-motor limp flags (NUM_MOTORS x int32)
+volatile DiagShm *g_shm_diag = nullptr;   // 35-slot diagnostic shm (error analysis)
+std::array<DiagSlot, 35> g_diag{};        // DDS 回调采集、控制线程写出的中间缓冲
+uint32_t g_diag_seq = 0;
 
 
 void OnLowState(const void *msg_ptr) {
@@ -101,6 +135,16 @@ void OnLowState(const void *msg_ptr) {
         g_state.current_q[i] = ls->motor_state()[DDS_IDX[i]].q();
     g_state.state_ready = true;
     g_state.mode_machine = ls->mode_machine();
+
+    // 全 35 槽诊断采集（只拷贝不写 shm；写入集中在 2kHz 控制线程，与既有约定一致）
+    for (int i = 0; i < 35; ++i) {
+        const auto &m = ls->motor_state()[i];
+        g_diag[i].motorstate     = m.motorstate();
+        g_diag[i].mode           = m.mode();
+        g_diag[i].temperature[0] = m.temperature()[0];
+        g_diag[i].temperature[1] = m.temperature()[1];
+        g_diag[i].vol            = m.vol();
+    }
 
 
     static int st_cnt = 0;
@@ -148,12 +192,30 @@ void ControlAndWrite() {
     if (g_shm_state) {
         for (int i = 0; i < NUM_MOTORS; ++i)
             g_shm_state[i] = g_state.current_q[i];
+        // 心跳槽：每拍自增（回绕无妨，GUI 只比较两次读数是否变化）
+        g_shm_state[STATE_SLOTS - 1] = static_cast<float>(g_state.counter % 1000000);
+    }
+
+
+    if (g_shm_diag) {
+        // 先写数据后写 seq：seq 变化即表示本拍数据完整（读者以 seq 判断新鲜度）
+        for (int i = 0; i < 35; ++i) {
+            g_shm_diag->slots[i].motorstate     = g_diag[i].motorstate;
+            g_shm_diag->slots[i].mode           = g_diag[i].mode;
+            g_shm_diag->slots[i].temperature[0] = g_diag[i].temperature[0];
+            g_shm_diag->slots[i].temperature[1] = g_diag[i].temperature[1];
+            g_shm_diag->slots[i].vol            = g_diag[i].vol;
+        }
+        g_shm_diag->mode_machine = g_state.mode_machine;
+        g_shm_diag->seq = ++g_diag_seq;
     }
 
 
     int active = shm ? (int)shm->active : 0;
     if (active != g_state.last_active) {
-        if (active == 2 || g_state.last_active == 2) {
+        // 进入 limp(2) 或退出同步(0) 时都立即把目标重新锁到当前位置：
+        // 关同步 = 冻结在当前位姿，而不是继续追着旧目标跑（防甩动）。
+        if (active == 2 || g_state.last_active == 2 || active == 0) {
 
 
             g_state.target_q = g_state.current_q;
@@ -171,6 +233,16 @@ void ControlAndWrite() {
     cmd.mode_machine() = g_state.mode_machine;
 
     for (int i = 0; i < NUM_MOTORS; ++i) {
+        // Per-motor limp: arms can be hand-dragged (kp=kd=0) while other joints
+        // keep servo. Flags live in a side shm so the cmd-shm layout and all
+        // existing clients stay compatible. On flag change, re-latch to current
+        // position so the joint holds exactly where it is when re-locked.
+        int32_t limp_flag = (g_shm_limp != nullptr) ? g_shm_limp[i] : 0;
+        if (limp_flag != g_state.last_limp_flags[i]) {
+            g_state.last_limp_flags[i] = limp_flag;
+            g_state.target_q[i] = g_state.current_q[i];
+            g_state.q_ref[i]    = g_state.current_q[i];
+        }
         float tgt   = g_state.target_q[i];
         float ref   = g_state.q_ref[i];
         float delta = std::clamp(tgt - ref, -step_max, step_max);
@@ -179,7 +251,7 @@ void ControlAndWrite() {
 
         int idl = DDS_IDX[i];
         cmd.motor_cmd().at(idl).mode() = 1;
-        if (limp) {
+        if (limp || limp_flag != 0) {
 
 
             cmd.motor_cmd().at(idl).q()   = g_state.current_q[i];
@@ -218,6 +290,15 @@ int main(int argc, char const *argv[]) {
     std::string iface = argv[1];
     std::cout << "[bridge] Starting on " << iface << std::endl;
 
+    // 单实例锁：两个桥同时以 2kHz 抢发 rt/lowcmd 会让机器人抖动/甩动。
+    // 锁随进程退出自动释放；重复启动会在这里直接报错退出。
+    int lock_fd = open("/tmp/r1_arm_json_bridge.lock", O_CREAT | O_RDWR, 0666);
+    if (lock_fd < 0 || flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
+        std::cerr << "[bridge] ERROR: another r1_arm_json_bridge is already running. "
+                     "Kill it first: pgrep -f r1_arm_json_bridge | xargs kill" << std::endl;
+        return 1;
+    }
+
     ChannelFactory::Instance()->Init(0, iface);
 
 
@@ -244,14 +325,41 @@ int main(int argc, char const *argv[]) {
 
     int state_fd = shm_open(SHM_STATE_NAME.c_str(), O_RDWR | O_CREAT, 0666);
     if (state_fd >= 0) {
-        ftruncate(state_fd, 13 * sizeof(float));
-        g_shm_state = static_cast<float*>(mmap(NULL, 13 * sizeof(float),
+        ftruncate(state_fd, STATE_SLOTS * sizeof(float));
+        g_shm_state = static_cast<float*>(mmap(NULL, STATE_SLOTS * sizeof(float),
             PROT_READ | PROT_WRITE, MAP_SHARED, state_fd, 0));
         close(state_fd);
         if (g_shm_state == MAP_FAILED) g_shm_state = nullptr;
-        else memset((void*)g_shm_state, 0, 13 * sizeof(float));
+        else memset((void*)g_shm_state, 0, STATE_SLOTS * sizeof(float));
     } else {
         std::cerr << "[bridge] shm_open state failed (sync feedback disabled)" << std::endl;
+    }
+
+
+    int limp_fd = shm_open(SHM_LIMP_NAME.c_str(), O_RDWR | O_CREAT, 0666);
+    if (limp_fd >= 0) {
+        ftruncate(limp_fd, NUM_MOTORS * sizeof(int32_t));
+        g_shm_limp = static_cast<int32_t*>(mmap(NULL, NUM_MOTORS * sizeof(int32_t),
+            PROT_READ | PROT_WRITE, MAP_SHARED, limp_fd, 0));
+        close(limp_fd);
+        if (g_shm_limp == MAP_FAILED) g_shm_limp = nullptr;
+        else memset((void*)g_shm_limp, 0, NUM_MOTORS * sizeof(int32_t));  // clear stale flags
+    } else {
+        std::cerr << "[bridge] shm_open limp failed (per-motor limp disabled)" << std::endl;
+    }
+
+
+    // 诊断 shm 是附加功能：打开失败只告警不退出
+    int diag_fd = shm_open(SHM_DIAG_NAME.c_str(), O_RDWR | O_CREAT, 0666);
+    if (diag_fd >= 0) {
+        ftruncate(diag_fd, sizeof(DiagShm));
+        g_shm_diag = static_cast<DiagShm*>(mmap(NULL, sizeof(DiagShm),
+            PROT_READ | PROT_WRITE, MAP_SHARED, diag_fd, 0));
+        close(diag_fd);
+        if (g_shm_diag == MAP_FAILED) g_shm_diag = nullptr;
+        else memset((void*)g_shm_diag, 0, sizeof(DiagShm));
+    } else {
+        std::cerr << "[bridge] shm_open diag failed (error analysis disabled)" << std::endl;
     }
 
 

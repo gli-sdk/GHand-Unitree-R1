@@ -53,9 +53,13 @@ python3 calibrate_intrinsics.py --board 9 6 --square 0.03
 #    当前头/腰位置；按 R 可重新锁定并保存。偏离参考位 >0.03rad 会红字警告并标红
 #    记录；标定后头/腰跑偏，在 GUI 点「回参考位（头+腰）」即可一键复位
 # 3) 采集：拖夹爪摆位姿（覆盖作业空间，平移跨度 >10cm、旋转跨度 >30°），
-#    标记随夹爪一起动、朝向相机且离镜头 0.3~0.8m，SPACE 记录，建议 15+ 组；
-#    或加 --auto（和内参 --auto 同款体验）：夹爪停稳 + 与上一条记录平移≥5cm 或
-#    旋转≥15° + 标记质量/参考位合格时自动记录，采满 15 组自动退出
+#    标记随夹爪一起动、朝向相机且离镜头 0.05~0.8m，SPACE 记录，建议 20+ 组；
+#    或加 --auto（和内参 --auto 同款体验）：夹爪停稳（6 窗内 ≥3 帧相邻平移<8mm 且
+#    旋转<3°，窗口容错防单帧毛刺，--steady-* 可调）+ 标记距离
+#    0.05~0.8m（--marker-d-min/--marker-d-max 可调）/重投影≤4px（--max-reproj 调）
+#    /参考位合格即自动记录；同一位置重复自动剔除（与上一记录位姿 平移<5mm 且
+#    旋转<2° 跳过，--min-shift-tra/--min-shift-rot 可调、设 0 关闭），
+#    采满 70 组自动退出；等待原因实时打印到终端（[auto] 等待: ...）
 python3 capture_handeye_poses.py --side right --marker-len 0.08 [--auto]
 
 # 4) 求解（多方法对比 PARK/TSAI/HORAUD/ANDREFF/DANIILIDIS，默认 PARK）

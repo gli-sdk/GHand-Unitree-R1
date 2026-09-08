@@ -18,6 +18,8 @@ runtime:
   state_file: tmp/r1ghand_state.json
   object_control_file: tmp/r1ghand_object_ctrl.json
   object_state_file: tmp/r1ghand_object_state.json
+  # 设置原点（🏠）后持久化到该文件（含腰 yaw），GUI 重启后返回原点仍回自定义位姿
+  home_q_file: tmp/r1ghand_home.json
 
 pico:
   state_file: /tmp/r1_pico_state.json
@@ -29,5 +31,6 @@ glove:
 sdk:
   unitree_sdk2: ~/unitree_sdk2
   adaptive_grasp_src: ~/GHand-Python-SDK/src
+  # 无头桥（ghand-manus-teleop-cpp @ 65ca56c 旧布局，含本地调参改动）
   manus_bin: ~/ghand-manus-teleop-cpp/build-linux/ghand_teleop
   manus_build_dir: ~/ghand-manus-teleop-cpp/build-linux

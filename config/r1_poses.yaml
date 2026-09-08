@@ -87,11 +87,11 @@ arm_poses:
 
 hand_poses:
   open:
-    # Left hand open - all joints at 0 (or near 0 for safety)
-    left_thumb_mcp: 0.087
-    left_thumb_tmc_fe: 0.14
-    left_thumb_tmc_aa: 0.96
-    left_thumb_tmc_ps: 0.14
+    # Left hand open - 四指全零, 大拇指回零位(mcp 0/fe 0/aa 0.349/ps 0)
+    left_thumb_mcp: 0.0
+    left_thumb_tmc_fe: 0.0
+    left_thumb_tmc_aa: 0.349
+    left_thumb_tmc_ps: 0.0
     left_index_pip: 0.0
     left_index_mcp: 0.0
     left_ff_mcp_aa: 0.0
@@ -101,11 +101,11 @@ hand_poses:
     left_ring_mcp: 0.0
     left_little_pip: 0.0
     left_little_mcp: 0.0
-    # Right hand open
-    right_thumb_mcp: 0.087
-    right_thumb_tmc_fe: 0.14
-    right_thumb_tmc_aa: 0.96
-    right_thumb_tmc_ps: 0.14
+    # Right hand open - 四指全零, 大拇指回零位(mcp 0/fe 0/aa 0.349/ps 0)
+    right_thumb_mcp: 0.0
+    right_thumb_tmc_fe: 0.0
+    right_thumb_tmc_aa: 0.349
+    right_thumb_tmc_ps: 0.0
     right_index_pip: 0.0
     right_index_mcp: 0.0
     right_ff_mcp_aa: 0.0

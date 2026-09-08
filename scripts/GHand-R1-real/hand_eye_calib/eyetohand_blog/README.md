@@ -15,17 +15,20 @@
 | ① 初始化相机 | SDK 读出厂内参 | 读 `calib/fisheye_K.npy`+`D.npy` + img 流(5001) | R1 全景是鱼眼且无出厂内参，必须先做内参标定 |
 | ② 读取机器人 TF | `tf2_ros` 监听 base→gripper | 读 `/dev/shm` 关节反馈 + `fk_torso` 算 base2gripper | R1 无 ROS/TF，FK 已与官方 casadi 交叉验证(4.4e-16) |
 | ③ 检测 ArUco | `estimatePoseSingleMarkers`（针孔） | `detectMarkers` + `fisheye_pnp`（undistortPoints→solvePnP） | 针孔 PnP 在鱼眼边缘会系统性失真 |
-| ④ 采集多组数据 | S 键 + 重投影过滤(1.5px) + 平移/旋转去重 | 同（另加头/腰参考位门控） | 相机在 R1 头部，头动则外参变、腰动则使用时要换算 |
+| ④ 采集多组数据 | S 键 + 重投影过滤(1.5px) + 平移/旋转去重 | 同（另加头/腰参考位门控 + `--auto` 自动挑选） | 相机在 R1 头部，头动则外参变、腰动则使用时要换算 |
 | ⑤ OpenCV 标定 | 5 方法对比 + 综合评分选优 | 同 | 喂法一致，见下方「约定」 |
 
 ## 博客代码判定（重要）
 
 - **五步流程本身正确**，可直接参考；采样技巧（重投影过滤、去重阈值、综合评分选优）
   已照搬到本子工程和主采集脚本。
-- **一个隐藏陷阱**：博客把 `cv2.calibrateHandEye` 的返回矩阵标注为
-  「camera坐标 → base坐标」，但该喂法（g2b, c2m）实际返回的是 **base→camera**，
-  使用时必须取逆。本工程已按 `cam2base = inv(X)` 实现，并用合成数据验证到
-  机器精度（PARK/HORAUD/ANDREFF 恢复真值误差 0.000）。
+- **博客的约定是对的**：`cv2.calibrateHandEye`（喂法 g2b, c2m）的返回值 X
+  就是「camera坐标 → base坐标」的 cam2base，直接可用、**无需取逆**
+  （内部模型 槽1_i·X·槽2_i = 常量，中间项正是 cam2base）。本工程早期版本
+  曾误加 `inv(X)`（2026-09-01 修正），合成数据验证：中等旋转下 5 方法均
+  恢复真值到机器精度（误差 ~1e-15）；大旋转(~π)下 PARK/ANDREFF 仍精确，
+  TSAI/HORAUD/DANIILIDIS 数值稳定性下降——采集时注意相邻位姿的旋转步进
+  不要太大。
 - 博客的 ArUco 变量名 `R_target2cam` 有误导性：`estimatePoseSingleMarkers` 的
   rvec 实际是 **cam2marker**（物体系→相机系），内容喂对了、名字叫反了。
   本工程统一用 `cam2marker` 命名。
@@ -38,13 +41,22 @@
 #       否则自动锁定头+腰为参考位，R 重锁并保存）；采集期间腰部不动
 python3 eyetohand_r1.py --side right --marker-len 0.08
 
-# SPACE=记录（自动过滤重投影>1.5px、与已有位姿平移<2cm且旋转<3°的重复样本）
-# 采满 15 组自动求解；Q 提前退出（≥8 组才求解）
+# SPACE=记录（自动过滤重投影>4px、与已有位姿平移<2cm且旋转<3°的重复样本）
+# 加 --auto 自动挑选（与主流程 capture_handeye_poses.py --auto 同款）:
+#   夹爪停稳（--steady-window 窗内 ≥--steady-frames 帧相邻平移<--steady-tra 且
+#   旋转<--steady-rot，窗口容错防单帧毛刺）→ 标记 0.05~0.8m
+#   （--marker-d-min/--marker-d-max 可调）/重投影≤4px/参考位合格即自动记录；
+#   同一位置重复自动剔除（与上一记录位姿 平移<5mm 且旋转<2° 跳过，
+#   --min-shift-tra/--min-shift-rot 可调、设 0 关闭），
+#   画面实时显示等待原因（未停稳/间隔中/未检出标记等），
+#   终端同步打印 [auto] 等待: ...；采满 70 组自动求解
+# 采满 70 组自动求解；Q 提前退出（≥8 组才求解）
 ```
 
 输出: `calibration_data/calibration_<时间戳>.json`（博客式完整数据包，含 K/D、
-采样记录、逐组残差）+ `calibration_data/cam2base.npy`/`.txt`（相机系→基座系，
-可直接用于主流程的 `T_base2obj = T_waist(q_w) @ cam2base @ T_cam2obj`）。
+采样记录、逐组残差）+ `calibration_data/imgs/<时间戳>/`（每组的帧快照，可回溯）
++ `calibration_data/cam2base.npy`/`.txt`（相机系→基座系，可直接用于主流程的
+`T_base2obj = T_waist(q_w) @ cam2base @ T_cam2obj`）。
 
 ## 与主流程的关系
 
