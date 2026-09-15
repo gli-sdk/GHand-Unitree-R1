@@ -50,6 +50,7 @@ class SdkPaths:
     adaptive_grasp_src: Path
     manus_bin: Path
     manus_build_dir: Path
+    qnbot_bin: Path
 
 
 @dataclass(frozen=True)
@@ -113,10 +114,17 @@ class ManusTeleopConfig:
 
 
 @dataclass(frozen=True)
+class QnTeleopConfig:
+    glove_udp_ip: str
+    glove_udp_port: int
+
+
+@dataclass(frozen=True)
 class TeleopConfig:
     pico: PicoTeleopConfig
     glove: GloveTeleopConfig
     manus: ManusTeleopConfig
+    qnbot: QnTeleopConfig
 
 
 @dataclass(frozen=True)
@@ -272,6 +280,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
     teleop_pico = teleop["pico"]
     teleop_glove = teleop["glove"]
     teleop_manus = teleop["manus"]
+    teleop_qnbot = teleop.get("qnbot", {})
 
     joint_base_to_ghand_id = {
         str(k): int(v) for k, v in hardware["joint_base_to_ghand_id"].items()
@@ -315,6 +324,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 adaptive_grasp_src=_resolve(package_root, sdk["adaptive_grasp_src"]),
                 manus_bin=_resolve(package_root, sdk["manus_bin"]),
                 manus_build_dir=_resolve(package_root, sdk["manus_build_dir"]),
+                qnbot_bin=_resolve(package_root, sdk["qnbot_bin"]),
             ),
         ),
         hardware=HardwareConfig(
@@ -365,6 +375,10 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 viewer_exe=str(teleop_manus["viewer_exe"]),
                 viewer_urdf_left=str(teleop_manus["viewer_urdf_left"]),
                 viewer_urdf_right=str(teleop_manus["viewer_urdf_right"]),
+            ),
+            qnbot=QnTeleopConfig(
+                glove_udp_ip=str(teleop_qnbot.get("glove_udp_ip", "0.0.0.0")),
+                glove_udp_port=int(teleop_qnbot.get("glove_udp_port", 8080)),
             ),
         ),
         physics=PhysicsConfig(

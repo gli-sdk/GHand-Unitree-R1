@@ -23,9 +23,19 @@ manus:
   viewer_ports:
     left: 15002
     right: 15003
-  viewer_exe: /home/gl/ghand-manus-teleop-cpp/build-linux/viewer/ghand_viewer
+  viewer_exe: /home/gl/GHand-Teleop/ghand-teleop-65ca56c/build-linux/viewer/ghand_viewer
   # viewer 按关节名字精确匹配其内置 kJointNames（LF_MCP/FF_MCP_AA/Thumb_TMC_PS…），
   # 必须用它自己工程 config 里的 URDF（ghand-assets 的 G5_*.urdf 关节名是
   # little_mcp/ring_mcp… 的小写风格，匹配不上 → 模型静止）。
-  viewer_urdf_left: /home/gl/ghand-manus-teleop-cpp/build-linux/config/ghand5_left.urdf
-  viewer_urdf_right: /home/gl/ghand-manus-teleop-cpp/build-linux/config/ghand5_right.urdf
+  viewer_urdf_left: /home/gl/GHand-Teleop/ghand-teleop-65ca56c/build-linux/config/ghand5_left.urdf
+  viewer_urdf_right: /home/gl/GHand-Teleop/ghand-teleop-65ca56c/build-linux/config/ghand5_right.urdf
+
+qnbot:
+  # 启能(QnBot)手套：按 GHand-Python-SDK-V2.0.2 教程 08.glove_control.py 的通路，
+  # GUI 直接收手套的 UDP 原始流（逗号分隔数值，一帧含左右手），在进程内解析并
+  # 映射成 GHand5 关节，之后镜像/转发/遥操链路与 Manus 完全共用；动手由
+  # hand_hardware 走 V2.0.2 的 ghand SDK（paths.yaml 的 adaptive_grasp_src）。
+  # 手套流的发送目标 IP:端口在启能手套侧配置；0.0.0.0 表示接收任意来源发往
+  # 本机该端口的数据。
+  glove_udp_ip: 0.0.0.0
+  glove_udp_port: 8080

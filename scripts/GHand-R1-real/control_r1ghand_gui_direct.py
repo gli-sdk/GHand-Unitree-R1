@@ -52,13 +52,46 @@ try:
 except ImportError:
     HAS_GHAND_SDK = False
 
-from error_analyzer import ErrorAnalyzer
+from error_analyzer import (
+    ErrorAnalyzer,
+    GHAND_ERROR_NAMES,
+    GHAND_STATE_NAMES,
+    SIDE_NAMES,
+)
 
 
 def _diag(msg: str) -> None:
     """Append a diagnostic line to ghand_diag.log (no-op if SDK missing)."""
     if HAS_GHAND_SDK:
         _ghand_diag(msg)
+
+
+# ---- GHand 错误打印（与 GHand-Python-SDK-V2.0.2/src/ghand/types.py 的
+# State/ErrorCode 分析方法一致：错误码 → 可读文本，码表与 error_analyzer.py
+# 共用一份，不再出现「只有数字/只有英文异常」难以排查的输出） ----
+
+def _ghand_state_text(state) -> str:
+    """SDK 分析方法（types.py State）：状态码 → 可读文本。"""
+    try:
+        s = int(state)
+    except (TypeError, ValueError):
+        s = state
+    return f"{GHAND_STATE_NAMES.get(s, '未知')}({s})"
+
+
+def _ghand_error_text(err) -> str:
+    """SDK 分析方法（types.py ErrorCode + _ERROR_MESSAGES）：错误码 → 可读文本。"""
+    try:
+        e = int(err)
+    except (TypeError, ValueError):
+        e = err
+    return f"{GHAND_ERROR_NAMES.get(e, '未知错误')}({e})"
+
+
+def _describe_exc(exc: BaseException) -> str:
+    """异常 → 可读描述（类型名 + 消息；SDK 用 RuntimeError，消息即原因）。"""
+    msg = str(exc).strip()
+    return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 PICO_BOTH_ARM_DELAY = CONFIG.teleop.pico.both_arm_delay
 
@@ -173,6 +206,7 @@ def _load_video_config() -> dict:
 GLOVE_TYPE_OFF = "关闭"
 GLOVE_TYPE_IO = "IO 手套 (ghand-io)"
 GLOVE_TYPE_MANUS = "Manus 手套"
+GLOVE_TYPE_QN = "启能手套"
 RUN_GLOVE_SH = CONFIG.paths.package.run_glove_sh
 MANUS_BIN = CONFIG.paths.sdk.manus_bin
 MANUS_BUILD_DIR = CONFIG.paths.sdk.manus_build_dir
@@ -185,6 +219,70 @@ GLOVE_MIRROR_JOINTS = tuple(CONFIG.assets.glove_mirror_joints)
 
 MANUS_UDP_PORTS = dict(CONFIG.teleop.manus.udp_ports)
 MANUS_ACTIVE_JOINTS = list(CONFIG.assets.manus_active_joints)
+
+# 启能手套：GUI 直读手套 UDP 原始流（GHand-Python-SDK-V2.0.2 教程
+# 08.glove_control.py 的通路，不再启动 05_qn_viewer_teleop 二进制），
+# 解析出的关节写进 _manus_joints/_manus_last，镜像/转发/遥操链路与 Manus 共用。
+QN_GLOVE_UDP_IP = CONFIG.teleop.qnbot.glove_udp_ip
+QN_GLOVE_UDP_PORT = CONFIG.teleop.qnbot.glove_udp_port
+
+
+def _qn_parse_glove(data: bytes) -> dict[str, dict[str, float]]:
+    """启能手套 UDP 原始流 → {"left"/"right": {base 关节名: 弧度}}。
+
+    与 GHand-Python-SDK-V2.0.2/examples/tutorial/08.glove_control.py 同一数据
+    格式与关节映射：逗号分隔数值（首项为包头，其后 ≥192 个浮点），右手数据
+    在索引 6..95、左手在 102..191（每只手 25 值：拇指 9 = mcp/pip/dip ×
+    bend/sway/roll，四指各 4 = mcp/pip × bend/sway）；换算/限幅与教程逐条
+    一致（角度 → 弧度），输出直接进 GUI 遥操链路。
+    """
+    items = data.decode("ascii", errors="ignore").split(",")
+    if len(items) <= 1:
+        return {}
+
+    def _num(x):
+        try:
+            return float(x)
+        except (TypeError, ValueError):
+            return float("nan")
+
+    vals = [_num(x) for x in items[1:]]
+    if len(vals) < 192:
+        return {}
+
+    def _clip(v, lo, hi):
+        return max(lo, min(v, hi))
+
+    def _map_hand(base_idx):
+        # 25 值索引：拇指 mcp/pip/dip × bend/sway/roll，四指 mcp/pip × bend/sway
+        idx = [base_idx + off for off in (
+            10, 9, 11, 16, 15, 17, 22, 21, 23,      # 拇指
+            28, 27, 34, 33,                          # 食指
+            46, 45, 52, 51,                          # 中指
+            64, 63, 70, 69,                          # 无名指
+            82, 81, 88, 87)]                         # 小指
+        g = [vals[k] for k in idx]
+        if not all(math.isfinite(v) for v in g):
+            return {}
+        t, i, m, r, p = g[:9], g[9:13], g[13:17], g[17:21], g[21:25]
+        deg = {
+            "thumb_mcp": _clip(t[3], 0, 75),          # 拇指 pip bend
+            "thumb_tmc_fe": _clip(t[0] - 40, 0, 55),  # 拇指 mcp bend - 40
+            "thumb_tmc_aa": _clip(-(t[2] + t[5] + t[8]) - 85, 0, 90),
+            "thumb_tmc_ps": _clip(-t[7], -30, 60),    # 拇指 -dip sway
+            "index_pip": _clip(i[2], 0, 75),
+            "index_mcp": _clip(i[0], 0, 70),
+            "ff_mcp_aa": _clip(i[1] + i[3], -15, 15),
+            "middle_pip": _clip(m[2], 0, 75),
+            "middle_mcp": _clip(m[0], 0, 70),
+            "ring_pip": _clip(r[2], 0, 75),
+            "ring_mcp": _clip(r[0], 0, 70),
+            "little_pip": _clip(p[2], 0, 75),
+            "little_mcp": _clip(p[0], 0, 70),
+        }
+        return {base: math.radians(v) for base, v in deg.items()}
+
+    return {"right": _map_hand(0), "left": _map_hand(96)}
 
 # GHand Native Viewer（ghand-manus-teleop-cpp 的 OpenGL 查看器）不连硬件，只监听
 # UDP 收 GHND 关节包；其默认端口 15000/15001 已被本 GUI 占用（收 Manus 桥数据），
@@ -202,8 +300,12 @@ SHM_STATE_NAME = CONFIG.hardware.shm.state_name
 SHM_CMD_SIZE   = CONFIG.hardware.shm.cmd_size
 SHM_STATE_SIZE = CONFIG.hardware.shm.state_size
 SHM_JOINT_COUNT = CONFIG.hardware.shm.joint_count
-# state shm 尾部的心跳槽（第 14 个 float）：桥每拍自增，见 r1_arm_json_bridge.cpp
-SHM_STATE_HEARTBEAT_OFF = SHM_JOINT_COUNT * 4
+# 头部零点偏移 shm(2×f32: pitch_off, yaw_off)。旧 config 无此键时回退默认名。
+SHM_HEADOFF_NAME = getattr(CONFIG.hardware.shm, "headoff_name", "/r1ghand_bridge_headoff")
+SHM_HEADOFF_SIZE = getattr(CONFIG.hardware.shm, "headoff_size", 8)
+# state shm 176B 布局(q|dq|tau|pad4|t_ns|seq，见 r1_arm_json_bridge.cpp R1StateShm)：
+# 新鲜度心跳 = 末尾 seq(u64，桥每拍自增)，偏移 13*3*4 + 4 + 8 = 168
+SHM_STATE_SEQ_OFF = SHM_JOINT_COUNT * 3 * 4 + 4 + 8
 HOME_Q_FILE = CONFIG.paths.runtime.home_q_file  # 设置原点后持久化（含腰 yaw）
 _shm_cmd_fd: int | None = None
 _shm_cmd: mmap.mmap | None = None
@@ -321,7 +423,7 @@ def read_arm_shm_state() -> dict[str, float] | None:
         return None
     try:
         _shm_state.seek(0)
-        # 只解包前 13 个 float；state shm 尾部还有桥每拍自增的心跳槽（第 14 个 float）
+        # 只解包前 13 个 float(q 前缀)；尾部 dq|tau|t_ns|seq 由 _state_is_fresh 读取
         values = struct.unpack('f' * SHM_JOINT_COUNT,
                                _shm_state.read(SHM_JOINT_COUNT * 4))
         idx_to_name = {v: k for k, v in _R1_SHM_JOINT_IDX.items()}
@@ -330,30 +432,66 @@ def read_arm_shm_state() -> dict[str, float] | None:
         print(f"[shm] read state failed: {e}")
         return None
 
-def _state_is_fresh(max_age_s: float = 1.0) -> bool:
-    """桥以 2kHz 更新 state shm，并在末尾心跳槽每拍自增。
+def _write_head_off(p: float, y: float) -> bool:
+    """写头部零点偏移 shm(2×f32)。桥读到后：状态对外报 q−off、cmd 目标 q+off。
 
-    不能用文件 mtime 判断：mmap 写不更新 tmpfs 的 mtime（实测确认），
-    旧实现导致新鲜度校验在桥启动 1 秒后永远失败。心跳槽两次读数
-    不等 ⇒ 桥还在写。防止把“上一次会话留下的旧位姿”当成当前
-    真机位姿下发 → 机器人甩动。
+    桥每次启动都会把偏移清零（上电零点每次可能不同），所以本函数
+    只负责「本次会话内」的偏移；标定流程见 R1GHandDirectGUI._head_zero_calib。
     """
     try:
-        if _shm_state is not None and SHM_STATE_SIZE >= (SHM_JOINT_COUNT + 1) * 4:
-            _shm_state.seek(SHM_STATE_HEARTBEAT_OFF)
-            b1 = _shm_state.read(4)
+        fd = os.open("/dev/shm" + SHM_HEADOFF_NAME, os.O_RDWR | os.O_CREAT)
+        if os.fstat(fd).st_size != SHM_HEADOFF_SIZE:
+            os.ftruncate(fd, SHM_HEADOFF_SIZE)
+        m = mmap.mmap(fd, SHM_HEADOFF_SIZE, mmap.MAP_SHARED,
+                      mmap.PROT_READ | mmap.PROT_WRITE)
+        m.seek(0)
+        m.write(struct.pack('ff', float(p), float(y)))
+        m.close()
+        os.close(fd)
+        return True
+    except OSError as e:
+        print(f"[shm] write headoff failed: {e}")
+        return False
+
+def _state_is_fresh(max_age_s: float = 1.0) -> bool:
+    """桥以 2kHz 更新 state shm，并在末尾 seq(u64) 每拍自增。
+
+    不能用文件 mtime 判断：mmap 写不更新 tmpfs 的 mtime（实测确认），
+    旧实现导致新鲜度校验在桥启动 1 秒后永远失败。seq 两次读数
+    不等 ⇒ 桥还在写。防止把“上一次会话留下的旧位姿”当成当前
+    真机位姿下发 → 机器人甩动。
+
+    注意：旧版 56B 布局的“心跳”是第 14 个 float@52；新版 176B 布局
+    里 52 是 dq[0]，若按旧偏移读会把静止手臂误判为心跳缺失。
+    """
+    try:
+        if _shm_state is not None and SHM_STATE_SIZE >= SHM_STATE_SEQ_OFF + 8:
+            _shm_state.seek(SHM_STATE_SEQ_OFF)
+            b1 = _shm_state.read(8)
             time.sleep(0.12)
-            _shm_state.seek(SHM_STATE_HEARTBEAT_OFF)
-            b2 = _shm_state.read(4)
-            if len(b1) == 4 and len(b2) == 4:
-                h1 = struct.unpack('f', b1)[0]
-                h2 = struct.unpack('f', b2)[0]
+            _shm_state.seek(SHM_STATE_SEQ_OFF)
+            b2 = _shm_state.read(8)
+            if len(b1) == 8 and len(b2) == 8:
+                h1 = struct.unpack('<Q', b1)[0]
+                h2 = struct.unpack('<Q', b2)[0]
                 return h1 != h2
-        # 旧版桥（无心跳槽，state 仍为 52 字节）：退回 mtime 判断
+        # 旧版桥（无 seq 槽，state 仍为 52/56 字节）：退回 mtime 判断
         age = time.time() - os.stat("/dev/shm" + SHM_STATE_NAME).st_mtime
         return age < max_age_s
     except (OSError, struct.error):
         return False
+
+def _read_state_seq() -> int | None:
+    """单次读桥心跳 seq（不 sleep，供 20ms 定时器用）。None = 读不到（旧桥/无 shm）。"""
+    try:
+        if _shm_state is not None and SHM_STATE_SIZE >= SHM_STATE_SEQ_OFF + 8:
+            _shm_state.seek(SHM_STATE_SEQ_OFF)
+            b = _shm_state.read(8)
+            if len(b) == 8:
+                return struct.unpack('<Q', b)[0]
+    except (OSError, struct.error):
+        pass
+    return None
 
 
 def write_arm_shm_off() -> None:
@@ -639,7 +777,9 @@ class R1GHandDirectGUI:
         self.limits = load_joint_limits(URDF_FILE)
 
         self.limits["head_pitch_joint"] = (-0.6283, 0.6283)
-        self.limits["head_yaw_joint"]   = (-2.8, 2.8)
+        # 与桥 LIMIT_HI/LO 对齐(±1.8326)：桥才是下发真机的最终限制，
+        # 滑块范围超过桥限位时，拖过去桥会截断、真机不动而滑块照走 → 看起来"没同步"。
+        self.limits["head_yaw_joint"]   = (-1.8326, 1.8326)
         self.config = yaml.safe_load(CONFIG_FILE.read_text(encoding="utf-8")) \
             if CONFIG_FILE.exists() else {}
 
@@ -657,6 +797,11 @@ class R1GHandDirectGUI:
         self.arm_sync_enabled = False
         self.hand_hw_enabled = False
         self._last_dragged_arm_joint: str | None = None
+        # 持续同步用：上次读到的桥心跳 seq + 连续无心跳计数（20ms/拍）
+        self._last_state_seq: int | None = None
+        self._seq_stale_ticks = 0
+        self._had_state_heartbeat = False   # 是否见过桥的真实心跳（区分"没跑过"与"中途断"）
+        self._heartbeat_died = False        # 心跳中断锁存：置位后必须重新勾选同步
 
 
         self._pico_ctrl = PicoTeleopController()
@@ -716,6 +861,11 @@ class R1GHandDirectGUI:
         self._manus_udp_lock = threading.Lock()
         self._manus_joints: dict[str, dict[str, float]] = {"left": {}, "right": {}}
         self._manus_last: dict[str, float] = {"left": 0.0, "right": 0.0}
+
+        # 启能手套：一个 UDP 接收线程直读手套原始流（V2.0.2 教程通路），
+        # 解析出的关节写进 _manus_joints/_manus_last，共用 Manus 遥操链路。
+        self._qn_udp_thread: threading.Thread | None = None
+        self._qn_udp_stop = threading.Event()
 
         self._viewer_sock: socket.socket | None = None
         self._viewer_procs: dict[str, subprocess.Popen | None] = {"left": None, "right": None}
@@ -875,6 +1025,38 @@ class R1GHandDirectGUI:
             return None
         return mgr.get_hand_status(side)
 
+    def _hand_status_summary(self, side: str) -> str:
+        """按 SDK 错误分析方法解码手级+关节级状态，供各处错误打印引用。
+
+        返回一行可读文本，开头必带手名（左手/右手）：状态/错误码（中文+原始
+        码值）+ 温度 + 关节级异常（关节名用原始名字，如 thumb_mcp），无反馈时
+        说明原因（未连接/订阅未启动），异常本身用 _describe_exc 兜底。
+        """
+        hand_label = SIDE_NAMES.get(side, side)
+        mgr = self._hw_mgr
+        if mgr is None:
+            return f"{hand_label}: 手硬件管理器未初始化"
+        try:
+            st = mgr.get_hand_status(side)
+        except Exception as exc:
+            return f"{hand_label}: 读取手状态失败: {_describe_exc(exc)}"
+        if not st:
+            return f"{hand_label}: 无反馈数据（未连接/订阅未启动）"
+        parts = [f"状态:{_ghand_state_text(st.get('state'))}",
+                 f"错误:{_ghand_error_text(st.get('error'))}"]
+        temp = st.get("temperature")
+        if isinstance(temp, int) and temp > 0:
+            parts.append(f"温度:{temp}°C")
+        faults = []
+        for base, (jstate, jerr) in sorted((st.get("joints") or {}).items()):
+            if jerr:
+                faults.append(f"{base}:{_ghand_error_text(jerr)}")
+            elif jstate != 1:
+                faults.append(f"{base}:状态{_ghand_state_text(jstate)}")
+        if faults:
+            parts.append("关节异常[" + "; ".join(faults) + "]")
+        return f"{hand_label}: " + ", ".join(parts)
+
     def _open_error_window(self):
         if self._err_window is not None and self._err_window.winfo_exists():
             self._err_window.lift()
@@ -963,7 +1145,8 @@ class R1GHandDirectGUI:
                 ok = mgr.clear_hand_faults(side)
             except Exception as exc:
                 an.emit(f"{time.strftime('%H:%M:%S')} 【操作】{label}: "
-                        f"清除故障异常 {exc}", "warn")
+                        f"清除故障异常 {_describe_exc(exc)}"
+                        f"（{self._hand_status_summary(side)}）", "warn")
                 continue
             an.emit(f"{time.strftime('%H:%M:%S')} 【操作】{label}: 清除故障指令"
                     f"{'已发送' if ok else '发送失败'}", "op" if ok else "warn")
@@ -1104,6 +1287,48 @@ class R1GHandDirectGUI:
         print(f"[HEAD REF] 已命令回标定参考位: p={math.degrees(p):+.1f} "
               f"y={math.degrees(y):+.1f} deg{w_txt}")
 
+    def _head_zero_calib(self):
+        """头部零点标定：把物理头摆正（朝正前）后点此按钮。
+
+        上电时编码器零点可能漂移（本次排障实测：+78°/+94° 偏移而头仍朝正前）。
+        流程：先把偏移清零 → 读原始头部读数 → 记为偏移写回 → 桥对所有头部
+        读写应用 q−off/q+off。偏移只在本次桥运行内有效（桥启动即清零）。
+        """
+        if not _state_is_fresh():
+            self._set_head_ref_status("读不到桥心跳（桥未运行？），不能标零", "red")
+            print("[HEAD ZERO] 未标零：桥心跳缺失。")
+            return
+        if not _write_head_off(0.0, 0.0):
+            self._set_head_ref_status("写偏移 shm 失败", "red")
+            return
+        time.sleep(0.2)   # 等桥至少一拍：以零偏移输出原始读数
+        st = read_arm_shm_state()
+        if not st:
+            self._set_head_ref_status("读不到真机状态（桥未运行？），不能标零", "red")
+            print("[HEAD ZERO] 未标零：读不到真机状态。")
+            return
+        p = float(st["head_pitch_joint"])
+        y = float(st["head_yaw_joint"])
+        if not _write_head_off(p, y):
+            self._set_head_ref_status("写偏移 shm 失败", "red")
+            return
+        time.sleep(0.2)   # 等桥应用新偏移
+        # 标定后物理头即 0：同步滑块与目标，避免同步回路短暂乱跳
+        self._programmatic = True
+        try:
+            for name in ("head_pitch_joint", "head_yaw_joint"):
+                if name in self.slider_vars:
+                    self.slider_vars[name].set(0.0)
+                self.targets[name] = 0.0
+                self._slider_base[name] = 0.0
+        finally:
+            self._programmatic = False
+        self._set_head_ref_status(
+            f"头部零点已记录 p_off={math.degrees(p):+.1f}° y_off={math.degrees(y):+.1f}°",
+            "green")
+        print(f"[HEAD ZERO] 已记头部零点偏移 pitch={p:.4f} yaw={y:.4f} rad "
+              f"({math.degrees(p):+.1f}°/{math.degrees(y):+.1f}°)")
+
     def _on_grip_change(self, side: str, value: str):
         if self._programmatic:
             return
@@ -1204,17 +1429,20 @@ class R1GHandDirectGUI:
 
             print(f"[CUSTOM] {side} 左手固定闭合...")
             open_cmd = {k: math.radians(0) for k in self._LEFT_PRE_GRASP_DEG}
-            self._hw_mgr.send_joint_targets(side, open_cmd, speed=80, torque=80)
+            if not self._hw_mgr.send_joint_targets(side, open_cmd, speed=80, torque=80):
+                print(f"[CUSTOM] 张开失败 → {self._hand_status_summary(side)}")
             time.sleep(1.5)
             print(f"[CUSTOM] {side} 四指闭合到位姿...")
             close_cmd = {k: math.radians(v) for k, v in self._LEFT_CLOSE_DEG.items()}
-            self._hw_mgr.send_joint_targets(side, close_cmd, speed=50, torque=60)
+            if not self._hw_mgr.send_joint_targets(side, close_cmd, speed=50, torque=60):
+                print(f"[CUSTOM] 闭合失败 → {self._hand_status_summary(side)}")
             time.sleep(1.5)
             print(f"[CUSTOM] {side} ✓ 左手抓取完成（固定闭合，跳过力检测）")
             if hold_time_s < 60:
                 time.sleep(hold_time_s)
-                self._hw_mgr.send_joint_targets(side, open_cmd, speed=80, torque=80)
-                print(f"[CUSTOM] {side} 已释放")
+                ok_release = self._hw_mgr.send_joint_targets(side, open_cmd, speed=80, torque=80)
+                print(f"[CUSTOM] {side} 已释放" if ok_release
+                      else f"[CUSTOM] 释放失败 → {self._hand_status_summary(side)}")
             return True
 
 
@@ -1323,18 +1551,27 @@ class R1GHandDirectGUI:
                 finally:
                     self._programmatic = False
                 _arm_targets_valid = True
+                # 重置心跳跟踪：下一次心跳中断才再次作废目标。
+                self._heartbeat_died = False
+                self._seq_stale_ticks = 0
+                self._last_state_seq = None   # 下一拍首读即判心跳存活
                 # 目标=当前位姿，桥不会动；但主动对齐一次计数器和目标向量，
                 # 防止之后任意 flush（滑块/预设/回参考位）携带旧的零目标。
                 _flush_shm(mode=1)
             else:
                 _arm_targets_valid = False
-                self.arm_sync_label.config(text="开⚠", foreground="orange")
                 if real_q is None:
                     reason = "读不到状态共享内存（桥未运行？）"
+                    short = "开⚠ 桥未运行"
                 elif all(abs(v) < 1e-6 for v in real_q.values()):
                     reason = "机器人状态全零（未上电或 DDS 无数据）"
+                    short = "开⚠ 状态全零"
                 else:
                     reason = "状态内存超时（桥 2kHz 心跳缺失）"
+                    short = "开⚠ 心跳缺失"
+                # 失败原因直接写在勾选框旁：之前只标「开⚠」+ 控制台打印，
+                # 用户盯着滑块看不到任何提示，误以为是"头部关节没同步"。
+                self.arm_sync_label.config(text=short, foreground="orange")
                 print(f"[GUI] arm sync ON — ERROR: 同步失败：{reason}"
                       "已禁止下发目标，避免机器人甩动。")
                 self.pico_status_var.set(f"同步失败：{reason}")
@@ -1343,6 +1580,7 @@ class R1GHandDirectGUI:
         else:
             self.arm_sync_label.config(text="关", foreground="gray")
             self._stop_arm_sync_timer()
+            self._heartbeat_died = False
             write_arm_shm_off()
 
     def _start_arm_sync_timer(self):
@@ -1357,11 +1595,54 @@ class R1GHandDirectGUI:
         self._arm_sync_timer_running = False
 
     def _arm_sync_timer_loop(self):
+        global _arm_targets_valid
 
         if self.arm_sync_enabled and self._arm_sync_timer_running:
 
+            # 持续跟随：桥活着（seq 每拍自增）就把未在拖动的滑块对齐真机。
+            # 以前只在勾选瞬间吸一次，桥死后再点同步，滑块停在旧值
+            # （如 head_yaw=1.66），用户以为"头部关节没同步"。
+            seq = _read_state_seq()
+            heartbeat_alive = seq is not None and seq != self._last_state_seq
+            if heartbeat_alive:
+                self._last_state_seq = seq
+                self._seq_stale_ticks = 0
+                st = read_arm_shm_state()
+                if st and not all(abs(v) < 1e-6 for v in st.values()):
+                    self._had_state_heartbeat = True
+                    self._programmatic = True
+                    try:
+                        for name, rad in st.items():
+                            if name in self.slider_vars and name not in self._dragging:
+                                self.slider_vars[name].set(rad)
+                    finally:
+                        self._programmatic = False
+                    if not _arm_targets_valid:
+                        self.arm_sync_label.config(text="开⚠ 桥已恢复，重新勾选同步",
+                                                    foreground="orange")
+                    elif self.arm_sync_label.cget("text") != "开":
+                        self.arm_sync_label.config(text="开", foreground="red")
+            else:
+                self._seq_stale_ticks += 1
+                # 心跳一断就作废同步目标并下发 off（防桥重启后 memset 命令 shm
+                # 再把 GUI 周期重发的旧目标捡起来 → 猛冲）；只在见过真实心跳后
+                # 动作，桥从没跑过时保留勾选瞬间的"桥未运行/状态全零"提示。
+                if (self._had_state_heartbeat and _arm_targets_valid
+                        and not self._heartbeat_died):
+                    self._heartbeat_died = True
+                    _arm_targets_valid = False
+                    write_arm_shm_off()
+                    self.arm_sync_label.config(text="开⚠ 心跳中断，已停发目标",
+                                                foreground="orange")
+                    print("[GUI] 桥心跳中断 — 已作废同步目标并下发 off，"
+                          "重新勾选同步后恢复。")
+                elif (self._seq_stale_ticks == 50 and self._had_state_heartbeat):
+                    self.arm_sync_label.config(text="开⚠ 心跳缺失", foreground="orange")
 
-            if not self._pico_enabled and _arm_targets_valid:
+            # 周期重发最后一个拖动关节的目标——仅限心跳连续存活期间。
+            # 桥死期间写 shm 无意义；且桥重启会 memset 命令 shm，此时
+            # 继续写旧目标会给新桥一个瞬变目标 → 甩动。
+            if not self._pico_enabled and _arm_targets_valid and heartbeat_alive:
                 name = self._last_dragged_arm_joint
                 if name and name in self.targets:
                     write_arm_shm(name, self.targets[name])
@@ -1378,13 +1659,13 @@ class R1GHandDirectGUI:
             try:
                 self._hw_mgr.close_all()
             except Exception as e:
-                print(f"[HW] close_all failed: {e}")
+                print(f"[HW] close_all failed: {_describe_exc(e)}")
         try:
             self._hw_mgr = HandHardwareManager(
                 adapter=self._hw_adapter, slave_offset=self._hw_slave_offset)
         except Exception as e:
             self._hw_mgr = None
-            print(f"[HW] Failed to init hardware manager: {e}")
+            print(f"[HW] Failed to init hardware manager: {_describe_exc(e)}")
             return False
         self._hw_enabled["left"] = False
         self._hw_enabled["right"] = False
@@ -1556,7 +1837,8 @@ class R1GHandDirectGUI:
                 else:
                     raise RuntimeError("Connection failed")
             except Exception as e:
-                print(f"[HW] {side} hand connect error: {e}")
+                print(f"[HW] {side} hand connect error: {_describe_exc(e)}")
+                print(f"[HW] {self._hand_status_summary(side)}")
                 if side == "left":
                     self.hw_left_var.set(False)
                 else:
@@ -1622,7 +1904,7 @@ class R1GHandDirectGUI:
 
         ok = self._hw_mgr.send_joint_targets(side, targets_rad)
         if not ok:
-            print(f"[HW] send_joint_targets({side}) failed")
+            print(f"[HW] 发送关节目标失败 → {self._hand_status_summary(side)}")
             self._hw_enabled[side] = False
             if side == "left":
                 self.hw_left_var.set(False)
@@ -2620,7 +2902,8 @@ class R1GHandDirectGUI:
             {k: math.radians(v) for k, v in self._LEFT_X_PRESET_DEG.items()},
             speed=60, torque=100,
         )
-        print(f"[PICO] 左手 X → 预设角度 (send={ok})")
+        print(f"[PICO] 左手 X → 预设角度 (send={ok})"
+              + ("" if ok else f" → {self._hand_status_summary('right')}"))
         self._left_grasp_after_id = self.root.after(350, self._left_grasp_torque)
 
     def _left_grasp_open(self):
@@ -2643,7 +2926,8 @@ class R1GHandDirectGUI:
             speed=60, torque=100,
         )
         self._glove_suppress_right = False
-        print(f"[PICO] 左手 Y → 张开 (send={ok})")
+        print(f"[PICO] 左手 Y → 张开 (send={ok})"
+              + ("" if ok else f" → {self._hand_status_summary('right')}"))
 
     def _left_grasp_torque(self):
 
@@ -2652,7 +2936,8 @@ class R1GHandDirectGUI:
             return
         self._hw_pending["right"] = False
         ok = self._hw_mgr.send_joint_torque("right", self._LEFT_X_TORQUE)
-        print(f"[PICO] 左手 X → 力矩抓取 (send={ok})")
+        print(f"[PICO] 左手 X → 力矩抓取 (send={ok})"
+              + ("" if ok else f" → {self._hand_status_summary('right')}"))
 
         self._left_watch_started = time.monotonic()
         self._left_watch_last_sum = None
@@ -3004,7 +3289,7 @@ class R1GHandDirectGUI:
 
     def _read_glove_state(self) -> dict | None:
 
-        if self._glove_type == GLOVE_TYPE_MANUS:
+        if self._glove_type in (GLOVE_TYPE_MANUS, GLOVE_TYPE_QN):
             return self._read_manus_state()
         try:
             if not GLOVE_STATE_FILE.is_file():
@@ -3059,6 +3344,31 @@ class R1GHandDirectGUI:
             except OSError:
                 pass
             self._viewer_sock = None
+
+    def _start_qn_udp(self):
+
+        # 复用 Manus 链路的转发 socket（懒创建，两条链路不会同时启用）。
+        if self._viewer_sock is None:
+            try:
+                self._viewer_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            except OSError as e:
+                print(f"[VIEWER] 转发 socket 创建失败: {e}")
+                self._viewer_sock = None
+        self._qn_udp_stop.clear()
+        self._qn_udp_thread = threading.Thread(
+            target=self._qn_udp_reader, daemon=True, name="qn-udp-reader")
+        self._qn_udp_thread.start()
+
+    def _stop_qn_udp(self):
+
+        self._qn_udp_stop.set()
+        t = self._qn_udp_thread
+        self._qn_udp_thread = None
+        if t is not None and t.is_alive():
+            t.join(timeout=1.0)
+        with self._manus_udp_lock:
+            self._manus_joints = {"left": {}, "right": {}}
+            self._manus_last = {"left": 0.0, "right": 0.0}
 
     def _manus_udp_reader(self):
 
@@ -3133,6 +3443,135 @@ class R1GHandDirectGUI:
             for s in socks:
                 try:
                     s.close()
+                except Exception:
+                    pass
+
+    def _qn_build_ghnd(self, seq: int, rads: dict[str, float]) -> bytes:
+
+        # 启能流只有 13 个活动关节：按 MANUS_ACTIVE_JOINTS 填进 GHND 18 槽位
+        # （kJointNames 顺序），其余槽位填 0，包格式与 Manus 桥一致（92 字节）。
+        vals = [0.0] * 18
+        for idx, base in MANUS_ACTIVE_JOINTS:
+            v = rads.get(base)
+            if v is not None and math.isfinite(v):
+                vals[idx] = v
+        return (b"GHND" + struct.pack("<HHIQ18f", 1, 18, seq & 0xFFFFFFFF,
+                                      time.time_ns() // 1000, *vals))
+
+    def _qn_udp_reader(self):
+
+        # 启能手套直读（GHand-Python-SDK-V2.0.2 教程 08.glove_control.py 的数据
+        # 通路，不再启动 05_qn_viewer_teleop 二进制）：一个 UDP socket 收手套
+        # 原始流（一帧含左右手），解析映射成 GHand5 关节（弧度）写进
+        # _manus_joints/_manus_last，并打包成 GHND 92 字节包转发给模型窗口，
+        # 镜像/转发/遥操链路与 Manus 完全共用。
+        sock = None
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((QN_GLOVE_UDP_IP, QN_GLOVE_UDP_PORT))
+            sock.setblocking(False)
+        except OSError as e:
+            print(f"[GLOVE] 启能手套 UDP 绑定 {QN_GLOVE_UDP_IP}:{QN_GLOVE_UDP_PORT} "
+                  f"失败: {e}")
+            self.root.after(0, self._qn_udp_bind_failed)
+            return
+        print(f"[GLOVE] 启能手套 UDP 监听 {QN_GLOVE_UDP_IP}:{QN_GLOVE_UDP_PORT}，"
+              f"等待手套数据流…")
+        # 本机可达 IP 提示：手套侧需把 UDP 流目标设为本机 IP:8080（教程里
+        # 192.168.1.19 是教程机器的地址，不是本机）。
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(("10.255.255.255", 1))
+            local_ip = probe.getsockname()[0]
+            probe.close()
+            print(f"[GLOVE] 本机 IP 约为 {local_ip}，请确认启能手套侧的 UDP 目标"
+                  f"已设为 {local_ip}:{QN_GLOVE_UDP_PORT}")
+        except OSError:
+            pass
+        gap_ms = {"left": [], "right": []}
+        last_arr = {"left": None, "right": None}
+        last_report = time.monotonic()
+        raw_pkts = 0
+        parse_fail = 0
+        seen_any = False
+        warned_no_data = False
+        seq = 0
+        try:
+            while not self._qn_udp_stop.is_set():
+                if time.monotonic() - last_report >= 10.0:
+                    if raw_pkts == 0 and not seen_any and not warned_no_data:
+                        warned_no_data = True
+                        line = ("[QN] 10 秒内未收到任何 UDP 数据：请确认手套已开机，"
+                                "且手套侧已把数据流目标设为本机 IP:8080"
+                                "（见上方 [GLOVE] 本机 IP 提示）")
+                        print(line, flush=True)
+                        _diag(line)
+                    elif raw_pkts:
+                        line = (f"[QN] 本周期原始包={raw_pkts} 解析失败={parse_fail} "
+                                f"有效侧={sum(1 for g in gap_ms.values() if g)}/2")
+                        print(line, flush=True)
+                        _diag(line)
+                    for sd in ("left", "right"):
+                        gs = gap_ms[sd]
+                        if gs:
+                            slow = sum(1 for g in gs if g > 50.0)
+                            line = (f"[QN] {sd}: 包数={len(gs)} "
+                                    f"间隔 min={min(gs):.1f}ms max={max(gs):.1f}ms "
+                                    f"avg={sum(gs) / len(gs):.1f}ms 超50ms={slow} "
+                                    f"转发viewer={self._viewer_fwd[sd]}")
+                            print(line, flush=True)
+                            _diag(line)
+                    gap_ms = {"left": [], "right": []}
+                    raw_pkts = 0
+                    parse_fail = 0
+                    last_report = time.monotonic()
+                try:
+                    readable, _, _ = select.select([sock], [], [], 0.05)
+                except OSError:
+                    readable = []
+                if not readable:
+                    continue
+                latest = None
+                while True:
+                    try:
+                        data, _addr = sock.recvfrom(32 * 1024)
+                    except (BlockingIOError, OSError):
+                        break
+                    latest = data
+                if latest is None:
+                    continue
+                raw_pkts += 1
+                if not seen_any:
+                    seen_any = True
+                    print(f"[QN] 收到首个数据包: {len(latest)} 字节 "
+                          f"来源={_addr} 开头={latest[:64]!r}", flush=True)
+                frames = _qn_parse_glove(latest)
+                if not frames:
+                    parse_fail += 1
+                    continue
+                now = time.monotonic()
+                with self._manus_udp_lock:
+                    for side, rads in frames.items():
+                        if not rads:
+                            continue
+                        self._manus_joints[side] = rads
+                        self._manus_last[side] = now
+                for side, rads in frames.items():
+                    if not rads:
+                        continue
+                    seq += 1
+                    self._forward_manus_to_viewer(side, self._qn_build_ghnd(seq, rads))
+                    self._maybe_auto_open_viewer(side)
+                    if last_arr[side] is not None:
+                        gap_ms[side].append((now - last_arr[side]) * 1000.0)
+                        if len(gap_ms[side]) > 600:
+                            gap_ms[side].pop(0)
+                    last_arr[side] = now
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
                 except Exception:
                     pass
 
@@ -3332,6 +3771,36 @@ class R1GHandDirectGUI:
             self._start_io_glove()
         elif new_type == GLOVE_TYPE_MANUS:
             self._start_manus_glove()
+        elif new_type == GLOVE_TYPE_QN:
+            self._start_qn_glove()
+
+    def _terminate_proc_tree(self, proc: subprocess.Popen):
+
+        # SIGINT 整个进程组（Popen 用 start_new_session=True 自成一组），
+        # 5 秒不退再 SIGKILL。
+        try:
+            if proc.poll() is None:
+                try:
+                    pgid = os.getpgid(proc.pid)
+                    own_group = pgid == proc.pid
+                except ProcessLookupError:
+                    pgid = None
+                    own_group = False
+
+                if own_group:
+                    os.killpg(pgid, signal.SIGINT)
+                else:
+                    proc.send_signal(signal.SIGINT)
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    if own_group:
+                        os.killpg(pgid, signal.SIGKILL)
+                    else:
+                        proc.kill()
+                    proc.wait(timeout=2)
+        except Exception as e:
+            print(f"[GLOVE] stop error: {e}")
 
     def _stop_glove_pipeline(self):
 
@@ -3345,36 +3814,14 @@ class R1GHandDirectGUI:
             self._glove_timer_id = None
 
         self._stop_manus_udp()
+        self._stop_qn_udp()
 
 
         if self._glove_proc is not None:
             proc = self._glove_proc
             self._glove_proc = None
             self._glove_proc_kind = None
-            try:
-                if proc.poll() is None:
-                    try:
-                        pgid = os.getpgid(proc.pid)
-                        own_group = pgid == proc.pid
-                    except ProcessLookupError:
-                        pgid = None
-                        own_group = False
-
-                    if own_group:
-                        os.killpg(pgid, signal.SIGINT)
-                    else:
-                        proc.send_signal(signal.SIGINT)
-                    try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-
-                        if own_group:
-                            os.killpg(pgid, signal.SIGKILL)
-                        else:
-                            proc.kill()
-                        proc.wait(timeout=2)
-            except Exception as e:
-                print(f"[GLOVE] stop error: {e}")
+            self._terminate_proc_tree(proc)
             print("[GLOVE] 手套链路已停止")
 
         # 窗口是 Manus 链路的一部分：链路一停，GUI 自己开的模型窗口也一起关，
@@ -3474,6 +3921,36 @@ class R1GHandDirectGUI:
             self._glove_teleop_tick()
         self._set_glove_status("Manus 手套运行中", "green")
         # 模型窗口在收到该侧手套首个数据包时自动弹出（见 _maybe_auto_open_viewer）
+
+    def _start_qn_glove(self):
+
+        # 启能手套按 GHand-Python-SDK-V2.0.2 教程 08.glove_control.py 的直读
+        # 通路：手套原始 UDP 流由 GUI 直接收（不再启动 05_qn_viewer_teleop
+        # 二进制——其依赖的 qnbot 算法包未随仓库分发，启动即报 no ready
+        # compatible stable package version）；动手仍走 hand_hardware，其内部
+        # 就是 V2.0.2 的 ghand SDK（paths.yaml 的 adaptive_grasp_src）。
+        self._start_qn_udp()
+        self._on_glove_map_change()
+        self._glove_enabled = True
+        self._start_hw_flush()
+        if self._glove_timer_id is None:
+            self._glove_teleop_tick()
+        self._set_glove_status(
+            f"启能手套监听 {QN_GLOVE_UDP_IP}:{QN_GLOVE_UDP_PORT}（等待数据）",
+            "orange")
+        # 模型窗口在收到该侧手套首个数据包时自动弹出（见 _maybe_auto_open_viewer）
+
+    def _qn_udp_bind_failed(self):
+
+        # 接收线程绑定手套流端口失败时回主线程：标红并复位下拉框。
+        if self._glove_type != GLOVE_TYPE_QN:
+            return
+        self._set_glove_status(
+            f"启能手套 UDP 绑定失败 ({QN_GLOVE_UDP_IP}:{QN_GLOVE_UDP_PORT})",
+            "red")
+        self.glove_type_var.set(GLOVE_TYPE_OFF)
+        self._glove_type = GLOVE_TYPE_OFF
+        self._glove_enabled = False
 
     def _glove_read_output(self):
 
@@ -3919,7 +4396,7 @@ class R1GHandDirectGUI:
                             variable=self._pico_play_target).pack(side=tk.LEFT, padx=4)
 
 
-        glove_f = ttk.LabelFrame(self._page, text="数据手套遥操灵巧手 (IO / Manus 手套 → GHand5)")
+        glove_f = ttk.LabelFrame(self._page, text="数据手套遥操灵巧手 (IO / Manus / 启能手套 → GHand5)")
         glove_f.pack(fill=tk.X, **pad)
 
         glove_row1 = ttk.Frame(glove_f)
@@ -3928,7 +4405,7 @@ class R1GHandDirectGUI:
         self.glove_type_var = tk.StringVar(value=GLOVE_TYPE_OFF)
         glove_type_cb = ttk.Combobox(
             glove_row1, textvariable=self.glove_type_var,
-            values=[GLOVE_TYPE_OFF, GLOVE_TYPE_IO, GLOVE_TYPE_MANUS],
+            values=[GLOVE_TYPE_OFF, GLOVE_TYPE_IO, GLOVE_TYPE_MANUS, GLOVE_TYPE_QN],
             state="readonly", width=20)
         glove_type_cb.bind("<<ComboboxSelected>>", lambda e: self._on_glove_type_change())
         glove_type_cb.pack(side=tk.LEFT, padx=4)
@@ -4070,6 +4547,8 @@ class R1GHandDirectGUI:
                    command=self._head_ref_save).pack(side=tk.LEFT, padx=2)
         ttk.Button(head_ref_row, text="🎯 回参考位（头+腰）",
                    command=self._head_ref_go).pack(side=tk.LEFT, padx=2)
+        ttk.Button(head_ref_row, text="🧭 记头部零点（先摆正头）",
+                   command=self._head_zero_calib).pack(side=tk.LEFT, padx=2)
         self._head_ref_status_var = tk.StringVar(value="参考位文件: calib/head_ref.json")
         self._head_ref_status_label = ttk.Label(head_ref_row, textvariable=self._head_ref_status_var,
                                                 foreground="gray")

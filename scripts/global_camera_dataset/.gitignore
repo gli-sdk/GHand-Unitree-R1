@@ -1,0 +1,3 @@
+# 采集数据是用户数据，不进 git；calib/ 内参快照与脚本进版本库
+sessions/
+__pycache__/

@@ -303,6 +303,9 @@ def main() -> int:
     last_print_time = 0.0
     arm_both_at = None
     running = True
+    # Runtime-switchable activation mode; starts from --activation and is
+    # changed by the arm_grip / arm_both / hold_both commands below.
+    activation_mode = args.activation
 
 
     write_state(args.output, {
@@ -324,9 +327,16 @@ def main() -> int:
                 left_toggle.reset()
                 right_toggle.reset()
                 arm_both_at = None
+                activation_mode = "toggle"
+                ack_cmd()
+
+            if read_cmd() == "arm_grip":
+                activation_mode = "grip"
+                print("[pico_dual] grip activation mode — hold grip to move", flush=True)
                 ack_cmd()
 
             if read_cmd() == "arm_both":
+                activation_mode = "toggle"
                 arm_both_at = time.monotonic()
                 print(f"[pico_dual] both controllers arming — ACTIVE in {BOTH_ARM_DELAY:.0f}s ...",
                       flush=True)
@@ -368,7 +378,7 @@ def main() -> int:
                         continue
 
                     grip = ctrl.get("grip", 0.0)
-                    if args.activation == "toggle":
+                    if activation_mode == "toggle":
                         toggle = left_toggle if side == "left" else right_toggle
                         result = toggle.update(grip)
                         if result is not None:

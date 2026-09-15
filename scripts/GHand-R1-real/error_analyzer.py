@@ -112,6 +112,25 @@ GHAND_JOINT_NAMES = {
 }
 SIDE_NAMES = {"left": "左手", "right": "右手"}
 
+
+def ghand_state_text(state) -> str:
+    """SDK 分析方法（types.py State）：状态码 → 中文(码值)。"""
+    try:
+        s = int(state)
+    except (TypeError, ValueError):
+        s = state
+    return f"{GHAND_STATE_NAMES.get(s, '未知')}({s})"
+
+
+def ghand_error_text(err) -> str:
+    """SDK 分析方法（types.py ErrorCode）：错误码 → 中文(码值)。"""
+    try:
+        e = int(err)
+    except (TypeError, ValueError):
+        e = err
+    return f"{GHAND_ERROR_NAMES.get(e, '未知错误')}({e})"
+
+
 # 桥重建提示（旧版桥不创建 diag shm）
 BRIDGE_REBUILD_HINT = (
     "请重建并重启桥: bash ~/R1Ghand/scripts/GHand-R1-real/build_r1_bridges.sh "
@@ -180,6 +199,7 @@ class ErrorAnalyzer:
         self._hand_hint_reported = False
 
         self._active_faults = 0
+        self._hand_active_faults = 0
         self._last_heartbeat = 0.0
 
     # ---- 生命周期 ----
@@ -273,15 +293,16 @@ class ErrorAnalyzer:
                 self._q.put((f"{_now_text()} 【内部错误】分析线程异常: {exc}", "warn"))
 
     def _poll_once(self) -> None:
-        self._analyze_robot()
+        robot_faults = self._analyze_robot()
         self._analyze_hands()
+        self._active_faults = robot_faults + self._hand_active_faults
         now = time.monotonic()
         if now - self._last_heartbeat >= self._heartbeat_interval:
             self._last_heartbeat = now
             self._heartbeat()
 
     # ---- 机器人分析 ----
-    def _analyze_robot(self) -> None:
+    def _analyze_robot(self) -> int:
         if self._mm is None:
             self._try_open_diag()
             if self._mm is None and not self._open_fail_reported:
@@ -289,14 +310,14 @@ class ErrorAnalyzer:
                 self._q.put((f"{_now_text()} 【R1·信息】未找到诊断共享内存 "
                              f"/dev/shm{self._diag_name} — 桥为旧版或未运行。{BRIDGE_REBUILD_HINT}",
                              "info"))
-            return
+            return 0
         if self._open_fail_reported:
             self._open_fail_reported = False
             self._q.put((f"{_now_text()} 【R1·恢复】已找到诊断共享内存，开始分析。", "recover"))
 
         snap = self._read_robot()
         if snap is None:
-            return
+            return 0
         now = time.monotonic()
         seq = snap["seq"]
         if self._last_seq is None:
@@ -375,10 +396,11 @@ class ErrorAnalyzer:
             if tbin == 3:
                 faults += 1
             self._prev_slots[i] = key
-        self._active_faults = faults
+        return faults
 
     # ---- 手部分析 ----
     def _analyze_hands(self) -> None:
+        self._hand_active_faults = 0
         if self._hand_status_cb is None:
             if not self._hand_hint_reported:
                 self._hand_hint_reported = True
@@ -426,28 +448,34 @@ class ErrorAnalyzer:
             else:
                 self._hand_transition_messages(side, label, status, prev)
             self._prev_hands[side] = status
+            if int(status.get("error", 0)) != 0 or int(status.get("state", 0)) == 3:
+                self._hand_active_faults += 1
 
     def _hand_initial_messages(self, side: str, label: str, status: dict) -> None:
         err = int(status.get("error", 0))
         state = int(status.get("state", 0))
         temp = int(status.get("temperature", 0))
         if err != 0:
-            self._q.put((f"{_now_text()} 【{label}·故障】手级错误码 {err}"
-                         f"（{GHAND_ERROR_NAMES.get(err, '未知')}），"
-                         f"状态: {GHAND_STATE_NAMES.get(state, state)}", "fault"))
+            line = (f"{_now_text()} 【{label}·故障】手级 状态:{ghand_state_text(state)}, "
+                    f"错误:{ghand_error_text(err)}")
+            if temp > 0:
+                line += f", 温度:{temp}°C"
+            self._q.put((line, "fault"))
         elif state != 1:
-            self._q.put((f"{_now_text()} 【{label}·警告】状态: "
-                         f"{GHAND_STATE_NAMES.get(state, state)}", "warn"))
+            line = f"{_now_text()} 【{label}·警告】手级 状态:{ghand_state_text(state)}"
+            if temp > 0:
+                line += f", 温度:{temp}°C"
+            self._q.put((line, "warn"))
         self._hand_temp_messages(side, label, temp, None)
-        if state == 1:
-            for base, (jstate, jerr) in sorted(status.get("joints", {}).items()):
-                jname = GHAND_JOINT_NAMES.get(base, base)
-                if jerr != 0:
-                    self._q.put((f"{_now_text()} 【{label}·故障】关节 {jname}: 错误码 {jerr}"
-                                 f"（{GHAND_ERROR_NAMES.get(jerr, '未知')}）", "fault"))
-                elif jstate != 1:
-                    self._q.put((f"{_now_text()} 【{label}·警告】关节 {jname}: 状态异常"
-                                 f"（{GHAND_STATE_NAMES.get(jstate, jstate)}）", "warn"))
+        # 关节级：错误码不论手整体状态都报（指认是哪根手指堵转/过流/缺相）；
+        # 状态翻转只在手整体运行中时报，避免保护停止时 13 关节刷屏
+        for base, (jstate, jerr) in sorted(status.get("joints", {}).items()):
+            if jerr != 0:
+                self._q.put((f"{_now_text()} 【{label}·故障】关节 {base}: "
+                             f"{ghand_error_text(jerr)}", "fault"))
+            elif state == 1 and jstate != 1:
+                self._q.put((f"{_now_text()} 【{label}·警告】关节 {base}: 状态"
+                             f"{ghand_state_text(jstate)}", "warn"))
 
     def _hand_transition_messages(self, side: str, label: str, status: dict,
                                   prev: dict) -> None:
@@ -455,50 +483,50 @@ class ErrorAnalyzer:
         state = int(status.get("state", 0))
         p_err = int(prev.get("error", 0))
         p_state = int(prev.get("state", 0))
+        temp = int(status.get("temperature", 0))
 
         if (err, state) != (p_err, p_state):
             if err != 0:
-                self._q.put((f"{_now_text()} 【{label}·故障】手级错误码 {err}"
-                             f"（{GHAND_ERROR_NAMES.get(err, '未知')}），"
-                             f"状态: {GHAND_STATE_NAMES.get(state, state)}", "fault"))
+                line = (f"{_now_text()} 【{label}·故障】手级 状态:{ghand_state_text(state)}, "
+                        f"错误:{ghand_error_text(err)}")
+                if temp > 0:
+                    line += f", 温度:{temp}°C"
+                self._q.put((line, "fault"))
             elif p_err != 0:
                 self._q.put((f"{_now_text()} 【{label}·恢复】错误已清除，"
-                             f"状态: {GHAND_STATE_NAMES.get(state, state)}", "recover"))
+                             f"状态:{ghand_state_text(state)}", "recover"))
             elif state != 1:
                 self._q.put((f"{_now_text()} 【{label}·警告】状态变为 "
-                             f"{GHAND_STATE_NAMES.get(state, state)}", "warn"))
+                             f"{ghand_state_text(state)}", "warn"))
             else:
                 self._q.put((f"{_now_text()} 【{label}·恢复】状态恢复正常"
                              f"（运行中）", "recover"))
 
-        temp = int(status.get("temperature", 0))
         p_temp = int(prev.get("temperature", 0))
         self._hand_temp_messages(side, label, temp, p_temp)
 
-        # 关节级：仅在手整体处于运行中时报告（手整体保护停止会带 13 关节
-        # 状态翻转刷屏；手级消息已覆盖整体状态，关节级只补运行中时的单点故障）
+        # 关节级：错误码不论手整体状态都报（指认是哪根手指堵转/过流/缺相）；
+        # 状态翻转只在手整体运行中时报，避免保护停止时 13 关节刷屏
         joints = status.get("joints", {})
         p_joints = prev.get("joints", {})
-        if state == 1:
-            keys = set(joints) | set(p_joints)
-            for base in sorted(keys):
-                jname = GHAND_JOINT_NAMES.get(base, base)
-                jstate, jerr = joints.get(base, (1, 0))
-                p_jstate, p_jerr = p_joints.get(base, (1, 0))
-                if (jstate, jerr) == (p_jstate, p_jerr):
-                    continue
-                if jerr != 0:
-                    self._q.put((f"{_now_text()} 【{label}·故障】关节 {jname}: 错误码 {jerr}"
-                                 f"（{GHAND_ERROR_NAMES.get(jerr, '未知')}）", "fault"))
-                elif p_jerr != 0:
-                    self._q.put((f"{_now_text()} 【{label}·恢复】关节 {jname}: "
-                                 f"错误已清除", "recover"))
-                elif jstate != 1:
-                    self._q.put((f"{_now_text()} 【{label}·警告】关节 {jname}: 状态异常"
-                                 f"（{GHAND_STATE_NAMES.get(jstate, jstate)}）", "warn"))
-                else:
-                    self._q.put((f"{_now_text()} 【{label}·恢复】关节 {jname}: "
-                                 f"状态恢复正常", "recover"))
+        keys = set(joints) | set(p_joints)
+        for base in sorted(keys):
+            jstate, jerr = joints.get(base, (1, 0))
+            p_jstate, p_jerr = p_joints.get(base, (1, 0))
+            if (jstate, jerr) == (p_jstate, p_jerr):
+                continue
+            if jerr != 0:
+                self._q.put((f"{_now_text()} 【{label}·故障】关节 {base}: "
+                             f"{ghand_error_text(jerr)}", "fault"))
+            elif p_jerr != 0:
+                self._q.put((f"{_now_text()} 【{label}·恢复】关节 {base}: "
+                             f"错误已清除", "recover"))
+            elif state == 1 and jstate != 1:
+                self._q.put((f"{_now_text()} 【{label}·警告】关节 {base}: 状态"
+                             f"{ghand_state_text(jstate)}", "warn"))
+            elif state == 1:
+                self._q.put((f"{_now_text()} 【{label}·恢复】关节 {base}: "
+                             f"状态恢复正常", "recover"))
 
     def _hand_temp_messages(self, side: str, label: str, temp: int,
                             p_temp: int | None) -> None:
@@ -529,8 +557,11 @@ class ErrorAnalyzer:
             if st is None:
                 parts.append(f"{label}=未连接")
             else:
-                parts.append(f"{label}={GHAND_STATE_NAMES.get(st.get('state', 0), '?')} "
-                             f"{st.get('temperature', 0)}°C")
+                text = f"{label}={ghand_state_text(st.get('state', 0))}"
+                err = int(st.get("error", 0))
+                if err != 0:
+                    text += f"/{ghand_error_text(err)}"
+                parts.append(f"{text} {st.get('temperature', 0)}°C")
         if self._active_faults:
             line = (f"{_now_text()} 【心跳】存在 {self._active_faults} 项活动故障"
                     f"（详见上方）— " + ", ".join(parts))

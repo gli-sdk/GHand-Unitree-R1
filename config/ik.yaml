@@ -17,7 +17,7 @@ elbow_lower_limit: 0.0
 elbow_bend_min: 0.5
 elbow_bend_weight: 2.0
 deadzone_pos_m: 0.005
-deadzone_rot_rad: 0.05
+deadzone_rot_rad: 0.01
 
 human_arm_length: 0.60
 robot_arm_length: 0.75

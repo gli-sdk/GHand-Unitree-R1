@@ -31,6 +31,7 @@ static const std::string SHM_NAME       = "/r1ghand_bridge_shm";
 static const std::string SHM_STATE_NAME = "/r1ghand_bridge_state";
 static const std::string SHM_LIMP_NAME  = "/r1ghand_bridge_limp";
 static const std::string SHM_DIAG_NAME  = "/r1ghand_bridge_diag";
+static const std::string SHM_HEADOFF_NAME = "/r1ghand_bridge_headoff";
 
 
 struct ShmData {
@@ -68,6 +69,7 @@ static_assert(sizeof(DiagShm)  == 568, "DiagShm must be 568 bytes");
 
 
 constexpr int NUM_MOTORS = 13;
+constexpr int HEAD0_IDX  = 10;   // 头部两关节的起始下标(10=pitch, 11=yaw)
 
 // 状态 SHM 结构:见上方布局注释(q 前缀 52B 与旧版一致)。
 struct R1StateShm {
@@ -130,7 +132,9 @@ struct {
     std::array<float, NUM_MOTORS> target_q{};
     std::array<float, NUM_MOTORS> q_ref{};
     std::array<int32_t, NUM_MOTORS> last_limp_flags{};
+    std::array<float, 2> head_off{};   // 头部零点偏移(rad), 仅本会话内有效
     bool state_ready = false;
+    bool first_ready_latched = false;
     uint8_t mode_machine = 0;
     int counter = 0;
     int last_shm_counter = 0;
@@ -140,6 +144,7 @@ struct {
 ChannelPublisherPtr<LowCmd_> g_pub;
 volatile R1StateShm *g_shm_state = nullptr;       // 176B 状态 shm(q|dq|tau|t_ns|seq),recorder 用
 volatile int32_t *g_shm_limp = nullptr;           // per-motor limp flags (NUM_MOTORS x int32)
+volatile float *g_shm_headoff = nullptr;          // 2xf32: pitch_off, yaw_off (GUI「记头部零点」写)
 volatile DiagShm *g_shm_diag = nullptr;           // 35-slot diagnostic shm (error analysis)
 std::array<DiagSlot, 35> g_diag{};                // DDS 回调采集、控制线程写出的中间缓冲
 uint32_t g_diag_seq = 0;
@@ -182,9 +187,21 @@ void OnLowState(const void *msg_ptr) {
 
 
 void ControlAndWrite() {
-    constexpr float step_max = 0.004f;  
+    constexpr float step_max = 0.004f;
 
     if (!g_state.state_ready) return;
+
+    // 头部零点偏移(rad): GUI「记头部零点」写入。上电时编码器零点可能漂移,
+    // 偏移只在本次桥运行内有效(启动时清零)。内部一律用电机域(raw)计算,
+    // 只在两处边界换算: 读 cmd 目标 q_des(物理) → +off 转电机域;
+    // 写 state q(raw) → −off 对外报物理角。
+    float head_off[2] = {0.0f, 0.0f};
+    if (g_shm_headoff) { head_off[0] = g_shm_headoff[0]; head_off[1] = g_shm_headoff[1]; }
+    if (head_off[0] != g_state.head_off[0] || head_off[1] != g_state.head_off[1]) {
+        std::cout << "[bridge] head zero offset -> pitch=" << head_off[0]
+                  << " yaw=" << head_off[1] << std::endl;
+        g_state.head_off = {head_off[0], head_off[1]};
+    }
 
 
     static ShmData *shm = []() -> ShmData* {
@@ -199,21 +216,36 @@ void ControlAndWrite() {
     if (shm && shm->write_counter != g_state.last_shm_counter) {
         g_state.last_shm_counter = shm->write_counter;
         for (int i = 0; i < NUM_MOTORS; ++i) {
-            float val = shm->targets[i];  
+            float val = shm->targets[i];
+            if (i >= HEAD0_IDX) val += head_off[i - HEAD0_IDX];   // 物理目标 → 电机域
+            // 限位在电机域不变: LIMIT_LO/HI 是机械止挡处的编码器读数, 与零点无关
             g_state.target_q[i] = std::clamp(val, LIMIT_LO[i], LIMIT_HI[i]);
         }
         static int dbg = 0;
-        if (++dbg % 25 == 0)  
+        if (++dbg % 25 == 0)
             std::cout << "[bridge] got SHM targets: counter=" << shm->write_counter
                       << " q[0]=" << shm->targets[0]
                       << " q[9]=" << shm->targets[9] << std::endl;
+    }
+
+    // 首帧状态就绪时把目标/参考锁到当前位姿：否则启动瞬间 target_q/q_ref
+    // 都是 0，全部关节会被命令到位置 0（kp=100）——机器人猛冲向零位。
+    // 放在 shm 目标读取之后：首拍丢弃任何旧 shm 内容（上一会话残留或
+    // 桥死期间 GUI 周期重发的旧目标），之后正常拾取新写入的目标。
+    if (!g_state.first_ready_latched) {
+        g_state.target_q = g_state.current_q;
+        g_state.q_ref    = g_state.current_q;
+        g_state.first_ready_latched = true;
+        std::cout << "[bridge] first state ready — latched current posture" << std::endl;
     }
 
 
     if (g_shm_state) {
         auto t = std::chrono::steady_clock::now().time_since_epoch().count();
         for (int i = 0; i < NUM_MOTORS; ++i) {
-            g_shm_state->q[i]   = g_state.current_q[i];
+            float q_out = g_state.current_q[i];
+            if (i >= HEAD0_IDX) q_out -= head_off[i - HEAD0_IDX];   // raw → 物理角
+            g_shm_state->q[i]   = q_out;
             g_shm_state->dq[i]  = g_state.current_dq[i];
             g_shm_state->tau[i] = g_state.current_tau[i];
         }
@@ -370,6 +402,21 @@ int main(int argc, char const *argv[]) {
         else memset((void*)g_shm_limp, 0, NUM_MOTORS * sizeof(int32_t));  // clear stale flags
     } else {
         std::cerr << "[bridge] shm_open limp failed (per-motor limp disabled)" << std::endl;
+    }
+
+
+    // 头部零点偏移 shm：GUI「记头部零点」写入。启动时必须清零——
+    // 上电零点每次可能不同，上一会话的偏移会把正确的读数改错。
+    int headoff_fd = shm_open(SHM_HEADOFF_NAME.c_str(), O_RDWR | O_CREAT, 0666);
+    if (headoff_fd >= 0) {
+        ftruncate(headoff_fd, 2 * sizeof(float));
+        g_shm_headoff = static_cast<float*>(mmap(NULL, 2 * sizeof(float),
+            PROT_READ | PROT_WRITE, MAP_SHARED, headoff_fd, 0));
+        close(headoff_fd);
+        if (g_shm_headoff == MAP_FAILED) g_shm_headoff = nullptr;
+        else memset((void*)g_shm_headoff, 0, 2 * sizeof(float));
+    } else {
+        std::cerr << "[bridge] shm_open headoff failed (head zero calib disabled)" << std::endl;
     }
 
 

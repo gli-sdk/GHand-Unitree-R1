@@ -55,11 +55,18 @@ shm:
   cmd_name: /r1ghand_bridge_shm
   state_name: /r1ghand_bridge_state
   cmd_size: 64
-  state_size: 56
+  # 新桥 176B: q|dq|tau|pad4|t_ns|seq (见 r1_arm_json_bridge.cpp R1StateShm)
+  # 新鲜度心跳 = 末尾 seq(u64) @168，不再是旧版 56B 布局的第 14 个 float
+  state_size: 176
   # 诊断 shm（桥的增量扩展，旧版桥不创建）：头部 8B（seq/mode_machine/pad3）
   # + 35 个电机槽 x16B（motorstate/mode/pad3/temperature i16x2/vol f32）= 568B
   diag_name: /r1ghand_bridge_diag
   diag_size: 568
+  # 头部零点偏移 shm(2×f32: pitch_off, yaw_off)：GUI「记头部零点」写入，
+  # 桥每次启动清零（上电零点每次可能不同，偏移只在本会话内有效）。
+  # 桥读到后：状态对外报 q−off、cmd 目标 q+off。
+  headoff_name: /r1ghand_bridge_headoff
+  headoff_size: 8
   joint_count: 13
   joint_idx:
     left_shoulder_pitch_joint: 0
