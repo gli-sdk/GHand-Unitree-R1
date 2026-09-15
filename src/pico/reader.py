@@ -113,18 +113,19 @@ def parse_controller_state(raw_line: str) -> dict | None:
             break
 
     head_quat = None
+    head_pos = None
+    head_pose = None
     if head_root is not None:
         if isinstance(head_root, dict):
             for key in ("pose", "p", "headPose", "head_pose"):
                 if key in head_root:
                     head_pose = parse_pose(head_root.get(key))
-                    if head_pose is not None:
-                        head_quat = normalize_quaternion_xyzw(head_pose[3:7])
                     break
         else:
             head_pose = parse_pose(head_root)
-            if head_pose is not None:
-                head_quat = normalize_quaternion_xyzw(head_pose[3:7])
+        if head_pose is not None:
+            head_pos = head_pose[:3]
+            head_quat = normalize_quaternion_xyzw(head_pose[3:7])
 
 
     controller_root = decode_json(data.get("Controller"))
@@ -135,6 +136,7 @@ def parse_controller_state(raw_line: str) -> dict | None:
         "left": {"tracking_valid": False},
         "right": {"tracking_valid": False},
         "head_orientation": head_quat,
+        "head_position": head_pos,
         "timestamp": time.time(),
     }
 
@@ -312,6 +314,7 @@ def main() -> int:
         "left": {"tracking_valid": False},
         "right": {"tracking_valid": False},
         "head_orientation": None,
+        "head_position": None,
         "timestamp": time.time(),
         "pico_bridge_running": True,
     })
@@ -414,6 +417,7 @@ def main() -> int:
                     "left": {"tracking_valid": False, "active": False},
                     "right": {"tracking_valid": False, "active": False},
                     "head_orientation": None,
+                    "head_position": None,
                     "timestamp": time.time(),
                     "pico_bridge_running": True,
                 }
@@ -432,6 +436,7 @@ def main() -> int:
             "left": {"tracking_valid": False, "active": False},
             "right": {"tracking_valid": False, "active": False},
             "head_orientation": None,
+            "head_position": None,
             "timestamp": time.time(),
             "pico_bridge_running": False,
         }

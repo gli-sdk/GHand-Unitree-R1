@@ -46,7 +46,8 @@ R1Ghand/
 │   │   └── reader.py           # PICO ConsoleDemo stdout → state JSON (real teleop)
 │   └── retargeting/
 │       ├── arm_ik.py           # Real-robot IK (cleaned R1_A5_ArmIK, xr cache)
-│       ├── pico_mapping.py     # Pico → dual-arm IK wrapper (GUI teleop solver)
+│       ├── head_frame.py       # Controller pose in play space → head reference frame
+│       ├── pico_mapping.py     # Pico → dual-arm IK wrapper (head-frame anchor + delta)
 │       └── arm_ik_official.py  # CasADi+IPOPT IK with elbow guidance (sim teleop)
 ├── scripts/
 │   ├── GHand-R1-real/                # Real-robot case

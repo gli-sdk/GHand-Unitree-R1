@@ -46,7 +46,8 @@ R1Ghand/
 │   │   └── reader.py           # PICO ConsoleDemo 输出 → 状态 JSON（实机遥操）
 │   └── retargeting/
 │       ├── arm_ik.py           # 实机 IK（清洗后的 R1_A5_ArmIK，xr 缓存）
-│       ├── pico_mapping.py     # Pico → 双臂 IK 封装（GUI 遥操求解器）
+│       ├── head_frame.py       # 手柄位姿 play space → 头显参考系
+│       ├── pico_mapping.py     # Pico → 双臂 IK 封装（头显系锚点 + 增量映射）
 │       └── arm_ik_official.py  # CasADi+IPOPT IK，含肘部引导（仿真遥操）
 ├── scripts/
 │   ├── GHand-R1-real/                # 实机案例

@@ -39,7 +39,7 @@ if [[ ! -f "$PICO_SDK_LIB/libPXREARobotSDK.so" ]]; then
     exit 1
 fi
 if [[ ! -f "$BRIDGE" ]]; then
-    echo "[ERROR] Pico reader not found: $BRIDGE" >&2
+    echo "[ERROR] src/pico/reader.py not found: $BRIDGE" >&2
     exit 1
 fi
 
