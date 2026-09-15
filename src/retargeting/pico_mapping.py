@@ -15,6 +15,7 @@ from config import load_config
 CONFIG = load_config()
 
 from .arm_ik import R1_A5_ArmIK
+from .head_frame import controller_in_head_frame
 
 
 class PicoR1DualArmIK:
@@ -87,6 +88,14 @@ class PicoR1DualArmIK:
             if pos is None or quat is None or len(pos) < 3 or len(quat) < 4:
                 self._deactivate(side)
                 continue
+
+            # 换到头显参考系，锚点与增量都在该系里计算，
+            # 使动作与操作者朝向/站位无关。头显数据缺失时原样返回。
+            pos, quat = controller_in_head_frame(
+                pico_state.get("head_position"),
+                pico_state.get("head_orientation"),
+                pos, quat,
+            )
 
             self._ensure_active(side, pos, quat, current_q_10)
             target_se3 = self._compute_target_se3(side, pos, quat)

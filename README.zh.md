@@ -67,7 +67,8 @@ R1Ghand/
 │   ├── pico/reader.py          # PICO 设备层：ConsoleDemo → /tmp/r1_pico_state.json
 │   └── retargeting/
 │       ├── arm_ik.py           # 官方 R1_A5_ArmIK 求解器（CasADi FK + IPOPT，GUI）
-│       └── pico_mapping.py     # PICO→末端重定向（锚点 + 增量映射）
+│       ├── head_frame.py       # 手柄位姿 play space → 头显参考系
+│       └── pico_mapping.py     # PICO→末端重定向（头显系锚点 + 增量映射）
 ├── meshes/                     # R1 与 GHand5 的 STL 网格
 ├── mjcf/                       # r1_upper.xml、R1Ghand.xml、手部 MJCF 源文件
 ├── urdf/                       # R1Ghand.urdf、ghand5_*.urdf、r1_a5.urdf + 网格
