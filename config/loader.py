@@ -30,6 +30,7 @@ class RuntimePaths:
     state_file: Path
     object_control_file: Path
     object_state_file: Path
+    home_q_file: Path
 
 
 @dataclass(frozen=True)
@@ -66,13 +67,15 @@ class ShmConfig:
     state_name: str
     cmd_size: int
     state_size: int
+    diag_name: str
+    diag_size: int
     joint_count: int
     joint_idx: dict[str, int]
 
 
 @dataclass(frozen=True)
 class HardwareConfig:
-    tpdo_sizes: tuple[int, int]
+    tpdo_sizes: tuple[int, ...]
     adapter: str
     slave_offset: int
     joint_base_to_ghand_id: dict[str, int]
@@ -298,6 +301,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 state_file=_resolve(package_root, runtime["state_file"]),
                 object_control_file=_resolve(package_root, runtime["object_control_file"]),
                 object_state_file=_resolve(package_root, runtime["object_state_file"]),
+                home_q_file=_resolve(package_root, runtime["home_q_file"]),
             ),
             pico=PicoPaths(
                 state_file=_resolve(package_root, pico["state_file"]),
@@ -314,7 +318,7 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
             ),
         ),
         hardware=HardwareConfig(
-            tpdo_sizes=(int(hardware["tpdo_sizes"][0]), int(hardware["tpdo_sizes"][1])),
+            tpdo_sizes=tuple(int(x) for x in hardware["tpdo_sizes"]),
             adapter=str(hardware["adapter"]),
             slave_offset=int(hardware["slave_offset"]),
             joint_base_to_ghand_id=joint_base_to_ghand_id,
@@ -329,6 +333,8 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 state_name=str(shm["state_name"]),
                 cmd_size=int(shm["cmd_size"]),
                 state_size=int(shm["state_size"]),
+                diag_name=str(shm["diag_name"]),
+                diag_size=int(shm["diag_size"]),
                 joint_count=int(shm["joint_count"]),
                 joint_idx={str(k): int(v) for k, v in shm["joint_idx"].items()},
             ),

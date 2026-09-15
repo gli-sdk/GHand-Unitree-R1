@@ -52,6 +52,5 @@ usd/v2/config.yaml
 # 手部网格备份
 /meshes/hand.bak/
 
-# 本地编译的桥二进制（源码在 scripts/，用 build_r1_bridges.sh 构建）
-scripts/r1_dds_bridge
-scripts/r1_arm_json_bridge
+# 本地编译的桥二进制（源码在 scripts/GHand-R1-real/，用 build_r1_bridges.sh 构建）
+scripts/GHand-R1-real/r1_arm_json_bridge
