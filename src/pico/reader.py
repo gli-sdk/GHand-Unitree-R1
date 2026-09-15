@@ -226,12 +226,34 @@ def parse_controller_state(raw_line: str) -> dict | None:
     return result
 
 
+_write_fallback_reported = False
+
+
 def write_state(path: Path, state: dict) -> None:
+    global _write_fallback_reported
 
     tmp = path.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+        return
+    except PermissionError as exc:
+        # Sticky /tmp: rename over a file owned by another user fails with
+        # EPERM even at 666 (e.g. leftover from a previous `sudo` run of this
+        # script). Fall back to an in-place write; atomicity is lost but the
+        # reader keeps publishing.
+        if not _write_fallback_reported:
+            _write_fallback_reported = True
+            print(f"[pico_dual] replace {path} denied ({exc}); writing in place "
+                  f"— run `sudo rm {path}` to restore atomic rename", flush=True)
+    try:
+        with path.open("w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+    except PermissionError:
+        print(f"[pico_dual] cannot write {path} at all — remove it manually: "
+              f"sudo rm {path}", flush=True)
+        raise
 
 
 def read_cmd() -> str | None:

@@ -15,7 +15,7 @@ from config import load_config
 CONFIG = load_config()
 
 from .arm_ik import R1_A5_ArmIK
-from .head_frame import controller_in_head_frame
+from . import head_frame
 
 
 class PicoR1DualArmIK:
@@ -28,8 +28,10 @@ class PicoR1DualArmIK:
         self._right_anchor_ee: np.ndarray | None = None
         self._left_anchor_pico_pos: list[float] | None = None
         self._left_anchor_pico_quat: list[float] | None = None
+        self._left_anchor_frame_gen: int | None = None
         self._right_anchor_pico_pos: list[float] | None = None
         self._right_anchor_pico_quat: list[float] | None = None
+        self._right_anchor_frame_gen: int | None = None
 
         self._R_pico_to_robot = np.array([
             [0, 0, -1],
@@ -71,6 +73,12 @@ class PicoR1DualArmIK:
     def update(self, current_q_10, pico_state) -> dict:
         result = {"left": None, "right": None}
 
+        q_arr = np.array(current_q_10, dtype=float)
+        # 关节数据未就绪（GUI 启动瞬间 SDK 尚未上报/全零）：不落锚点、不动。
+        # 否则锚点 EE 会取到 FK(zeros)，激活瞬间机械臂直接甩过去。
+        q_ready = (np.all(np.isfinite(q_arr))
+                   and not np.all(np.abs(q_arr) < 1e-9))
+
         target_left = None
         target_right = None
 
@@ -89,15 +97,32 @@ class PicoR1DualArmIK:
                 self._deactivate(side)
                 continue
 
-            # 换到头显参考系，锚点与增量都在该系里计算，
-            # 使动作与操作者朝向/站位无关。头显数据缺失时原样返回。
-            pos, quat = controller_in_head_frame(
+            # 换到身体水平参考系（仅 yaw + 重力），锚点与增量都在该系里计算，
+            # 使动作与操作者朝向/站位无关，且不受胸挂俯仰/头显晃动影响。
+            # 参考系不连续（头显首次上线/重定位）时代数递增，需放弃旧锚点；
+            # 头显数据从未有效时才退回 play space。
+            pos, quat = head_frame.controller_in_head_frame(
                 pico_state.get("head_position"),
                 pico_state.get("head_orientation"),
                 pos, quat,
             )
+            frame_gen = head_frame.frame_generation()
 
-            self._ensure_active(side, pos, quat, current_q_10)
+            anchored = (self._left_anchor_pico_pos is not None if side == "left"
+                        else self._right_anchor_pico_pos is not None)
+            anchor_gen = (self._left_anchor_frame_gen if side == "left"
+                          else self._right_anchor_frame_gen)
+            if anchored and anchor_gen != frame_gen:
+                # 锚点所在参考系与当前参考系不一致：放弃旧锚点并跳过本帧，
+                # 下一帧按新参考系重新锚定（增量从 0 开始），避免跳变。
+                print(f"[pico_ik] 参考系不连续，{side} 重新锚定", flush=True)
+                self._deactivate(side)
+                continue
+
+            if not q_ready:
+                continue
+
+            self._ensure_active(side, pos, quat, current_q_10, frame_gen)
             target_se3 = self._compute_target_se3(side, pos, quat)
 
             if side == "left":
@@ -105,12 +130,17 @@ class PicoR1DualArmIK:
             else:
                 target_right = target_se3
 
-        q_arr = np.array(current_q_10, dtype=float)
         if target_left is None and target_right is None:
             return result
-        if target_left is None:
+
+        # 未求解侧（未激活/增量低于死区）保持当前位形：目标给当前 FK 只是
+        # 为了让另一侧的求解有完整输入，求解后仍强钳回当前关节，
+        # 不给 IK 零空间项（肘弯曲偏好/正则化）任何推走手臂的机会。
+        hold_left = target_left is None
+        hold_right = target_right is None
+        if hold_left:
             target_left = self._ik.get_ee_pose(q_arr, "left")
-        if target_right is None:
+        if hold_right:
             target_right = self._ik.get_ee_pose(q_arr, "right")
 
         try:
@@ -126,11 +156,16 @@ class PicoR1DualArmIK:
         sol_q[3] = max(sol_q[3], elbow_min)
         sol_q[8] = max(sol_q[8], elbow_min)
 
+        if hold_left:
+            sol_q[0:5] = q_arr[0:5]
+        if hold_right:
+            sol_q[5:10] = q_arr[5:10]
+
         result["left"] = sol_q[:5].tolist()
         result["right"] = sol_q[5:10].tolist()
         return result
 
-    def _compute_target_se3(self, side: str, pico_pos, pico_quat) -> np.ndarray:
+    def _compute_target_se3(self, side: str, pico_pos, pico_quat) -> np.ndarray | None:
         anchor_pos = (self._left_anchor_pico_pos if side == "left"
                       else self._right_anchor_pico_pos)
         anchor_quat = (self._left_anchor_pico_quat if side == "left"
@@ -139,7 +174,7 @@ class PicoR1DualArmIK:
                      else self._right_anchor_ee)
 
         if anchor_pos is None or anchor_quat is None or anchor_ee is None:
-            return np.eye(4)
+            return None
 
         dp_pico = np.array([
             float(pico_pos[0]) - float(anchor_pos[0]),
@@ -153,6 +188,12 @@ class PicoR1DualArmIK:
 
         dp_robot = self._R_pico_to_robot @ dp_pico
         dr_robot = self._R_pico_to_robot @ dr_pico
+
+        # 手基本没动：直接返回 None，保持当前位形。零增量时仍求解会让
+        # IK 的肘弯曲偏好等零空间项把手臂推走，造成"没动也挥手"。
+        if (float(np.linalg.norm(dp_robot)) < self.deadzone_pos_m
+                and float(np.linalg.norm(dr_robot)) < self.deadzone_rot_rad):
+            return None
 
         for i in range(3):
             if abs(dp_robot[i]) < self.deadzone_pos_m:
@@ -192,18 +233,21 @@ class PicoR1DualArmIK:
             self._left_anchor_ee = None
             self._left_anchor_pico_pos = None
             self._left_anchor_pico_quat = None
+            self._left_anchor_frame_gen = None
         else:
             self.right_active = False
             self._right_anchor_ee = None
             self._right_anchor_pico_pos = None
             self._right_anchor_pico_quat = None
+            self._right_anchor_frame_gen = None
 
-    def _ensure_active(self, side: str, pos, quat, current_q_10):
+    def _ensure_active(self, side: str, pos, quat, current_q_10, frame_gen: int):
         if side == "left":
             if not self.left_active:
                 self.left_active = True
                 self._left_anchor_pico_pos = list(pos[:3])
                 self._left_anchor_pico_quat = list(quat[:4])
+                self._left_anchor_frame_gen = frame_gen
                 self._left_anchor_ee = self._ik.get_ee_pose(
                     np.array(current_q_10), "left")
         else:
@@ -211,5 +255,6 @@ class PicoR1DualArmIK:
                 self.right_active = True
                 self._right_anchor_pico_pos = list(pos[:3])
                 self._right_anchor_pico_quat = list(quat[:4])
+                self._right_anchor_frame_gen = frame_gen
                 self._right_anchor_ee = self._ik.get_ee_pose(
                     np.array(current_q_10), "right")
