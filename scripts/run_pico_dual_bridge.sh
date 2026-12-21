@@ -8,7 +8,7 @@ CONSOLE_DEMO="$PICO_ROOT/ConsoleDemo"
 PICO_SDK_LIB="$PICO_ROOT/SDK/x64"
 PICO_SERVICE="$PICO_ROOT/RoboticsServiceProcess"
 BRIDGE="${SCRIPT_DIR}/../src/pico/reader.py"
-PICO_PC_IP="${PICO_PC_IP:-192.168.1.184}"
+PICO_PC_IP="${PICO_PC_IP:?Set PICO_PC_IP to the PC Wi-Fi IPv4 address}"
 PICO_SERVICE_PORT="${PICO_SERVICE_PORT:-63901}"
 
 service_pid=""

@@ -24,7 +24,7 @@ Functionality inherited from `GHand-R1-real/control_r1ghand_gui_direct.py`:
 cd ~/R1Ghand && python3 scripts/parcel_sorting/main.py
 ```
 
-(Needs the GHand SDK importable — `~/GHand-Python-SDK-V2.0.2/src` on PYTHONPATH —
+(Needs the GHand SDK importable — `~/GHand-Python-SDK-V2.0.1/src` on PYTHONPATH —
 and the R1 arm bridges running for the sync/analysis features.)
 
 ## Look & feel — industrial HMI console

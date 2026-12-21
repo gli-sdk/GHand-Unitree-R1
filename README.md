@@ -71,12 +71,14 @@ We welcome bug reports and feature requests through GitHub Issues and code contr
 
 When reporting a bug, include your environment, steps to reproduce the issue and relevant logs.
 
+With Git, Bash, Python 3.10+ and PyYAML installed, run `python3 scripts/check_offline.py` to check syntax, configuration, mesh paths and local documentation links without hardware.
+
 ## Contact
 
-For product inquiries and partnerships, visit the [GLI website](https://www.glitech.com/) or email [info@glitech.com](mailto:info@glitech.com).
+For product inquiries and partnerships, email [info@glitech.com](mailto:info@glitech.com).
 
 ## Credits and license
 
 The R1 A5 model, meshes and arm IK implementation draw on Unitree’s [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate). The DDS bridge is based on [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2). Hand control uses the [GHand Python SDK](https://github.com/gli-sdk/GHand-Python-SDK).
 
-GHand-R1 is distributed under the [Apache License 2.0](LICENSE). Third-party code and assets retain their respective licenses.
+GHand-R1 is distributed under the [Apache License 2.0](LICENSE). Third-party code and assets retain their respective licenses. See [third-party notices and pending permissions](THIRD_PARTY_NOTICES.md).

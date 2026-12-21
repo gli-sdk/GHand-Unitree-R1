@@ -6,16 +6,15 @@
 
 ## 1. Prepare the PC
 
-Use Ubuntu 22.04 x86_64 with ROS 2 Humble and system Python 3.10. The build script uses the x86_64 SDK libraries. Isaac Lab is unnecessary.
+Use Ubuntu 22.04 x86_64 with ROS 2 Humble and system Python 3.10. The bridge links the SDK’s bundled x86_64 archive directly. Hardware control does not require Isaac Lab.
 
 ```bash
-sudo apt install build-essential cmake python3-tk python3-pip ros-humble-pinocchio
+sudo apt install build-essential git python3-dev python3-tk python3-pip ros-humble-pinocchio
 source /opt/ros/humble/setup.bash
-python3 -m pip install --user numpy pyyaml pysoem casadi
+python3 -m pip install --user -r ~/ghand_r1/requirements/real_robot.txt
 python3 -c "import tkinter, pysoem, casadi, pinocchio, yaml"
 git clone https://github.com/unitreerobotics/unitree_sdk2.git ~/unitree_sdk2
-cmake -S ~/unitree_sdk2 -B ~/unitree_sdk2/build
-cmake --build ~/unitree_sdk2/build
+git -C ~/unitree_sdk2 checkout --detach b7fec6020eb93d4c059a6edf19905e12a75a8d3d
 cd ~/ghand_r1
 ./scripts/GHand-R1-real/build_r1_bridges.sh ~/unitree_sdk2
 ```
@@ -24,18 +23,15 @@ Check for `[OK] r1_arm_json_bridge`. The script builds one executable next to th
 
 ## 2. Configure the hand SDK
 
-Obtain the [GHand Python SDK](https://github.com/gli-sdk/GHand-Python-SDK) matching the V2.0.2 interface and install its dependencies. Set `sdk.adaptive_grasp_src` in [paths.yaml](../config/paths.yaml) to its `src` directory. The default is `~/GHand-Python-SDK-V2.0.2/src`. Check the imported source and client signature from the SDK directory.
+Use GHand Python SDK V2.0.1 with the supplied patch, which also adapts the SDK to the collision library’s `CollisionClient` API. The commands below assume a fresh checkout. For an existing SDK, configure its source directory in [paths.yaml](../config/paths.yaml) and skip the patch if shared master support is already present.
 
 ```bash
-cd ~/GHand-Python-SDK-V2.0.2
-PYTHONPATH="$PWD/src" python3 -c 'import inspect, ghand; from ghand.comm.ethercat_client import EthercatClient; print(ghand.__file__, inspect.signature(EthercatClient))'
-```
-
-If the SDK already supports `slave_index` and `shared_master`, skip the patch. For older compatible source trees, check the [patch](../scripts/GHand-R1-real/sdk_slave_index.patch) before applying it. If the check fails, verify the SDK revision before continuing.
-
-```bash
+git clone --branch V2.0.1 https://github.com/gli-sdk/GHand-Python-SDK.git ~/GHand-Python-SDK-V2.0.1
+cd ~/GHand-Python-SDK-V2.0.1
+git checkout --detach f5e7015a87c2a8081574e405e6ce4a3a6a125635
 patch_file=~/ghand_r1/scripts/GHand-R1-real/sdk_slave_index.patch
 git apply --check "$patch_file" && git apply "$patch_file"
+PYTHONPATH="$PWD/src" python3 -c 'import inspect, ghand; from ghand.comm.ethercat_client import EthercatClient; print(ghand.__file__); inspect.signature(EthercatClient).bind(slave_index=0, shared_master=None)'
 ```
 
 ## 3. Start the three processes

@@ -4,7 +4,14 @@
 
 ## PICO 4
 
-Install the PICO robotics PC service separately. The [launcher](../scripts/run_pico_dual_bridge.sh) expects `ConsoleDemo`, `RoboticsServiceProcess` and `SDK/x64` under `/opt/apps/roboticsservice`. Set `PICO_ROOT` if installed elsewhere.
+[Download the Ubuntu 22.04 amd64 package](https://github.com/XR-Robotics/XRoboToolkit-PC-Service/releases/tag/v1.0.0). Check that ConsoleDemo is executable after installation.
+
+```bash
+sudo apt install ./XRoboToolkit_PC_Service_1.0.0_ubuntu_22.04_amd64.deb
+test -x /opt/apps/roboticsservice/ConsoleDemo || sudo chmod +x /opt/apps/roboticsservice/ConsoleDemo
+```
+
+The [launcher](../scripts/run_pico_dual_bridge.sh) expects `ConsoleDemo`, `RoboticsServiceProcess` and `SDK/x64` under `/opt/apps/roboticsservice`. Set `PICO_ROOT` if installed elsewhere.
 
 Connect the headset and PC to the same network. Enter the PC’s Wi-Fi IPv4 address below and use that address for the PC service on the headset. The default service port is 63901.
 
@@ -31,3 +38,5 @@ Check that `/tmp/r1_pico_state.json` updates as the controllers move. The launch
 | [r1_poses.yaml](../config/r1_poses.yaml) | Preset poses |
 
 The GUI saves adapter selection in `config/r1ghand_hw.json`. Restart the affected process after editing YAML.
+
+For the optional `ghand-io` gateway and GHand Viewer, contact the [project team](mailto:info@glitech.com) about availability. Set the viewer executable and its matching URDFs under `manus` in `teleop.yaml`. Relative paths start at the repository root. PICO teleoperation needs neither tool.

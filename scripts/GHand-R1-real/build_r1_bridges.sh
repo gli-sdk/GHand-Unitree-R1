@@ -12,7 +12,7 @@ SDK_LIB="$SDK_ROOT/lib/x86_64/libunitree_sdk2.a"
 if [ ! -d "$INC_SDK" ] || [ ! -f "$SDK_LIB" ]; then
     echo "ERROR: unitree_sdk2 not found under $SDK_ROOT"
     echo "Usage: $0 [SDK_ROOT]  (default: ~/unitree_sdk2)"
-    echo "Build unitree_sdk2 first: cd \$SDK_ROOT && mkdir -p build && cd build && cmake .. && make"
+    echo "Check the pinned SDK checkout and its x86_64 archive: $SDK_LIB"
     exit 1
 fi
 

@@ -22,21 +22,6 @@ HAND_EFFORT = 100.0
 HAND_VELOCITY = 100.0
 
 
-HAND_LEFT_MESH_REPLACEMENTS = [
-    ("package://RMGhand/meshes/hand/left/", "package://R1Ghand/meshes/hand/left/"),
-    ("package://ghand_description/meshes/hands/visual/left/",
-     "package://R1Ghand/meshes/hand/left/"),
-]
-HAND_RIGHT_MESH_REPLACEMENTS = [
-    ("package://RMGhand/meshes/hand/right/", "package://R1Ghand/meshes/hand/right/"),
-    ("package://ghand_description/meshes/hands/visual/right/",
-     "package://R1Ghand/meshes/hand/right/"),
-]
-
-R1_MESH_REPLACEMENTS = [
-    ("meshes/", "package://R1Ghand/meshes/r1/"),
-]
-
 HAND_LEFT_PREFIX = "left_"
 HAND_RIGHT_PREFIX = "right_"
 
@@ -90,12 +75,9 @@ def prefix_all_names(text: str, prefix: str) -> str:
     return text
 
 
-def load_hand_urdf(path: Path, mesh_replacements: list, prefix: str) -> ET.Element:
+def load_hand_urdf(path: Path, prefix: str) -> ET.Element:
 
     text = path.read_text(encoding="utf-8")
-    for old_pat, new_pat in mesh_replacements:
-        text = text.replace(old_pat, new_pat)
-
     text = prefix_all_names(text, prefix)
     return ET.fromstring(text)
 
@@ -114,21 +96,16 @@ def build_merged_urdf(output_path: Path | None = None) -> ET.Element:
 
 
     r1_path = PKG_ROOT / "urdf" / "r1_upper.urdf"
-    r1_text = r1_path.read_text(encoding="utf-8")
-    for old, new in R1_MESH_REPLACEMENTS:
-        r1_text = r1_text.replace(old, new)
-    r1_root = ET.fromstring(r1_text)
+    r1_root = ET.parse(r1_path).getroot()
 
 
     left_path = PKG_ROOT / "urdf" / "ghand5_left.urdf"
-    left_root = load_hand_urdf(left_path, HAND_LEFT_MESH_REPLACEMENTS,
-                               HAND_LEFT_PREFIX)
+    left_root = load_hand_urdf(left_path, HAND_LEFT_PREFIX)
     patch_hand_limits(left_root)
 
 
     right_path = PKG_ROOT / "urdf" / "ghand5_right.urdf"
-    right_root = load_hand_urdf(right_path, HAND_RIGHT_MESH_REPLACEMENTS,
-                                HAND_RIGHT_PREFIX)
+    right_root = load_hand_urdf(right_path, HAND_RIGHT_PREFIX)
     patch_hand_limits(right_root)
 
 

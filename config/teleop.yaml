@@ -1,6 +1,6 @@
 pico:
-  pc_ip: 192.168.1.184
-  target_ip: 192.168.1.36
+  pc_ip: ""
+  target_ip: ""
   service_port: 63901
   pico_root: /opt/apps/roboticsservice
   grip_press_threshold: 0.55
@@ -23,12 +23,12 @@ manus:
   viewer_ports:
     left: 15002
     right: 15003
-  viewer_exe: /home/gl/GHand-Teleop/ghand-teleop-65ca56c/build-linux/viewer/ghand_viewer
+  viewer_exe: external/ghand-viewer/viewer/ghand_viewer
   # viewer 按关节名字精确匹配其内置 kJointNames（LF_MCP/FF_MCP_AA/Thumb_TMC_PS…），
   # 必须用它自己工程 config 里的 URDF（ghand-assets 的 G5_*.urdf 关节名是
   # little_mcp/ring_mcp… 的小写风格，匹配不上 → 模型静止）。
-  viewer_urdf_left: /home/gl/GHand-Teleop/ghand-teleop-65ca56c/build-linux/config/ghand5_left.urdf
-  viewer_urdf_right: /home/gl/GHand-Teleop/ghand-teleop-65ca56c/build-linux/config/ghand5_right.urdf
+  viewer_urdf_left: external/ghand-viewer/config/ghand5_left.urdf
+  viewer_urdf_right: external/ghand-viewer/config/ghand5_right.urdf
 
 qnbot:
   # 启能(QnBot)手套：按 GHand-Python-SDK-V2.0.2 教程 08.glove_control.py 的通路，

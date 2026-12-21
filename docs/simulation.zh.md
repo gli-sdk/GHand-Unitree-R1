@@ -15,7 +15,7 @@ conda activate isaaclab_stable
 
 ```bash
 cd ~/ghand_r1
-python -m pip install pyyaml
+python -m pip install -r ~/ghand_r1/requirements/simulation.txt
 python -c "from isaaclab.app import AppLauncher"
 mkdir -p tmp
 python scripts/GHand-R1-sim/run_r1ghand.py --mode gui
@@ -31,7 +31,7 @@ python scripts/GHand-R1-sim/run_r1ghand.py --mode gui
 cd ~/ghand_r1
 source /opt/ros/humble/setup.bash
 sudo apt install python3-tk python3-pip ros-humble-pinocchio
-python3 -m pip install --user numpy pyyaml casadi
+python3 -m pip install --user -r requirements/teleop.txt
 python3 -c "import tkinter, casadi, pinocchio as pin; print(pin.RobotWrapper)"
 python3 scripts/GHand-R1-sim/r1_a5_ik.py
 test -s scripts/GHand-R1-sim/r1_a5_ik_cache.pkl && echo "IK cache ready"

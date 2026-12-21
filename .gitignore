@@ -54,3 +54,11 @@ usd/v2/config.yaml
 
 # 本地编译的桥二进制（源码在 scripts/GHand-R1-real/，用 build_r1_bridges.sh 构建）
 scripts/GHand-R1-real/r1_arm_json_bridge
+
+# Device calibration and local experiments
+/scripts/GHand-R1-real/hand_eye_calib/calib/
+/scripts/GHand-R1-real/hand_eye_calib/eyetohand_blog/
+/scripts/GHand-R1-real/hand_eye_calib/poses_handeye.jsonl
+/scripts/global_camera_dataset/calib/
+/scripts/GHand-R1-real/hand_eye_calib/images_intrinsics/
+/scripts/GHand-R1-real/hand_eye_calib/poses_imgs/

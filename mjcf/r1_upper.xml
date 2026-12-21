@@ -13,7 +13,6 @@
     <mesh name="pelvis_link" file="pelvis_link.STL"/>
     <mesh name="waist_roll_link" file="waist_roll_link.STL"/>
     <mesh name="waist_yaw_link" file="waist_yaw_link.STL"/>
-    <mesh name="torso_link_h1" file="torso_link.STL"/>
     <mesh name="left_shoulder_pitch_link" file="left_shoulder_pitch_link.STL"/>
     <mesh name="left_shoulder_roll_link" file="left_shoulder_roll_link.STL"/>
     <mesh name="left_shoulder_yaw_link" file="left_shoulder_yaw_link.STL"/>
@@ -41,7 +40,6 @@
                   quat="0.703476 0.707138 -0.0498219 0.0509351"
                   mass="2.25001"
                   diaginertia="0.00646721 0.00620017 0.00381749"/>
-        <joint name="floating_base_joint" type="free" limited="false" actuatorfrclimited="false"/>
         <geom type="mesh" contype="0" conaffinity="0" group="1" density="0"
               rgba="0.79216 0.81961 0.93333 1" mesh="pelvis_link"/>
         <geom pos="0.0762025 2.19914e-05 -0.0884315" quat="1 0 0 0"

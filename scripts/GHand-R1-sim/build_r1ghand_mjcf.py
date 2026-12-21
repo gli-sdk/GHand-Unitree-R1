@@ -116,9 +116,9 @@ def main():
     lh_default = find_elem(lh2, 'default')
     r1_default = find_elem(r1, 'default')
     if lh_default is not None and r1_default is not None:
-        for child in list(lh_default):
-            lh_default.remove(child)
-            r1_default.append(child)
+        lh_default.set('class', 'ghand')
+        r1_default.append(lh_default)
+        lh_mount.set('childclass', 'ghand')
 
 
     for child in list(r_wrist):
@@ -127,7 +127,7 @@ def main():
             r_wrist.remove(child)
 
     rh_mount = ET.SubElement(r_wrist, 'body', {
-        'name': 'right_hand_base',
+        'name': 'right_hand_base', 'childclass': 'ghand',
         'pos': '0.05 0.0 0.0',
         'quat': '0.7071 0.0 -0.7071 0.0',
     })
@@ -185,7 +185,7 @@ def main():
                     ET.SubElement(asset, 'mesh', {
                         'name': mesh_name,
                         'content_type': 'model/stl',
-                        'file': f'../meshes/hand/{side_dir}/{stl_file.name}',
+                        'file': f'../hand/{side_dir}/{stl_file.name}',
                     })
 
 

@@ -9,7 +9,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/base_link.STL" />
+        <mesh filename="../meshes/hand/left/base_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -18,7 +18,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/base_link.STL" />
+        <mesh filename="../meshes/hand/left/base_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -33,7 +33,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/little_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/little_mcp_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -42,7 +42,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/little_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/little_mcp_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -63,7 +63,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/little_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/little_pip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -72,7 +72,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/little_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/little_pip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -93,7 +93,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/little_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/little_dip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -102,7 +102,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/little_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/little_dip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -124,7 +124,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ring_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/ring_mcp_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -133,7 +133,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ring_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/ring_mcp_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -154,7 +154,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ring_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/ring_pip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -163,7 +163,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ring_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/ring_pip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -184,7 +184,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ring_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/ring_dip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -193,7 +193,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ring_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/ring_dip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -215,7 +215,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/middle_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/middle_mcp_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -224,7 +224,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/middle_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/middle_mcp_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -245,7 +245,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/middle_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/middle_pip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -254,7 +254,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/middle_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/middle_pip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -275,7 +275,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/middle_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/middle_dip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -284,7 +284,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/middle_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/middle_dip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -306,7 +306,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ff_mcp_aa_link.STL" />
+        <mesh filename="../meshes/hand/left/ff_mcp_aa_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -315,7 +315,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/ff_mcp_aa_link.STL" />
+        <mesh filename="../meshes/hand/left/ff_mcp_aa_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -336,7 +336,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/index_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/index_mcp_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -345,7 +345,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/index_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/index_mcp_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -366,7 +366,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/index_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/index_pip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -375,7 +375,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/index_pip_link.STL" />
+        <mesh filename="../meshes/hand/left/index_pip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -396,7 +396,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/index_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/index_dip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -405,7 +405,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/index_dip_link.STL" />
+        <mesh filename="../meshes/hand/left/index_dip_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -427,7 +427,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_tmc_ps_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_tmc_ps_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -436,7 +436,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_tmc_ps_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_tmc_ps_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -457,7 +457,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_tmc_aa_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_tmc_aa_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -466,7 +466,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_tmc_aa_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_tmc_aa_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -487,7 +487,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_tmc_fe_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_tmc_fe_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -496,7 +496,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_tmc_fe_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_tmc_fe_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -517,7 +517,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_mcp_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -526,7 +526,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_mcp_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_mcp_link.STL" />
       </geometry>
     </collision>
   </link>
@@ -547,7 +547,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_ip_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_ip_link.STL" />
       </geometry>
       <material name="">
         <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -556,7 +556,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://RMGhand/meshes/hand/left/thumb_ip_link.STL" />
+        <mesh filename="../meshes/hand/left/thumb_ip_link.STL" />
       </geometry>
     </collision>
   </link>

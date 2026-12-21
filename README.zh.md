@@ -71,12 +71,14 @@ python scripts/GHand-R1-sim/run_r1ghand.py --mode gui
 
 报告问题时，请附上运行环境、复现步骤及相关日志。
 
+在安装了 Git、Bash、Python 3.10+ 和 PyYAML 的环境中，运行 `python3 scripts/check_offline.py` 检查脚本语法、配置、模型网格引用和文档链接。无需连接硬件。
+
 ## 联系我们
 
-产品咨询与商务合作，请访问[果力智能官网](https://www.glitech.com/)或发送邮件至 [info@glitech.com](mailto:info@glitech.com)。
+产品咨询与商务合作，请发送邮件至 [info@glitech.com](mailto:info@glitech.com)。
 
 ## 致谢与许可证
 
 R1 A5 模型、网格及双臂逆运动学实现来自或改编自宇树的 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)。DDS 桥基于 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)，灵巧手控制使用 [GHand Python SDK](https://github.com/gli-sdk/GHand-Python-SDK)。
 
-GHand-R1 采用 [Apache License 2.0](LICENSE)。第三方代码和资源遵循各自的许可证。
+GHand-R1 采用 [Apache License 2.0](LICENSE)。第三方代码和资源遵循各自的许可证。 详见[第三方声明及待确认授权](THIRD_PARTY_NOTICES.md)。

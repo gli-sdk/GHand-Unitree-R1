@@ -6,16 +6,15 @@
 
 ## 1. 准备主机
 
-使用 Ubuntu 22.04 x86_64、ROS 2 Humble 和系统 Python 3.10。编译脚本使用 SDK 的 x86_64 库。实机运行无需 Isaac Lab。
+使用 Ubuntu 22.04 x86_64、ROS 2 Humble 和系统 Python 3.10。实机运行无需 Isaac Lab。DDS 桥直接链接 SDK 自带的 x86_64 静态库，无需编译示例。
 
 ```bash
-sudo apt install build-essential cmake python3-tk python3-pip ros-humble-pinocchio
+sudo apt install build-essential git python3-dev python3-tk python3-pip ros-humble-pinocchio
 source /opt/ros/humble/setup.bash
-python3 -m pip install --user numpy pyyaml pysoem casadi
+python3 -m pip install --user -r ~/ghand_r1/requirements/real_robot.txt
 python3 -c "import tkinter, pysoem, casadi, pinocchio, yaml"
 git clone https://github.com/unitreerobotics/unitree_sdk2.git ~/unitree_sdk2
-cmake -S ~/unitree_sdk2 -B ~/unitree_sdk2/build
-cmake --build ~/unitree_sdk2/build
+git -C ~/unitree_sdk2 checkout --detach b7fec6020eb93d4c059a6edf19905e12a75a8d3d
 cd ~/ghand_r1
 ./scripts/GHand-R1-real/build_r1_bridges.sh ~/unitree_sdk2
 ```
@@ -24,18 +23,15 @@ cd ~/ghand_r1
 
 ## 2. 配置灵巧手 SDK
 
-获取与 V2.0.2 接口匹配的 [GHand Python SDK](https://github.com/gli-sdk/GHand-Python-SDK)，按 SDK 说明安装依赖。将 [paths.yaml](../config/paths.yaml) 中的 `sdk.adaptive_grasp_src` 指向 SDK 的 `src` 目录，默认为 `~/GHand-Python-SDK-V2.0.2/src`。进入实际 SDK 目录检查加载路径和客户端接口。
+使用 GHand Python SDK V2.0.1 和仓库补丁，补丁同时适配碰撞库的 `CollisionClient` 接口。以下命令适用于全新目录。使用已有 SDK 时，请在 [paths.yaml](../config/paths.yaml) 配置源码目录，已支持共享主站的版本请跳过补丁。
 
 ```bash
-cd ~/GHand-Python-SDK-V2.0.2
-PYTHONPATH="$PWD/src" python3 -c 'import inspect, ghand; from ghand.comm.ethercat_client import EthercatClient; print(ghand.__file__, inspect.signature(EthercatClient))'
-```
-
-如果 SDK 已支持 `slave_index` 和 `shared_master`，跳过补丁。对于缺少这些参数的旧版源码，在 SDK 根目录先检查[补丁](../scripts/GHand-R1-real/sdk_slave_index.patch)是否适用。检查失败时先核对 SDK 版本。
-
-```bash
+git clone --branch V2.0.1 https://github.com/gli-sdk/GHand-Python-SDK.git ~/GHand-Python-SDK-V2.0.1
+cd ~/GHand-Python-SDK-V2.0.1
+git checkout --detach f5e7015a87c2a8081574e405e6ce4a3a6a125635
 patch_file=~/ghand_r1/scripts/GHand-R1-real/sdk_slave_index.patch
 git apply --check "$patch_file" && git apply "$patch_file"
+PYTHONPATH="$PWD/src" python3 -c 'import inspect, ghand; from ghand.comm.ethercat_client import EthercatClient; print(ghand.__file__); inspect.signature(EthercatClient).bind(slave_index=0, shared_master=None)'
 ```
 
 ## 3. 分终端启动

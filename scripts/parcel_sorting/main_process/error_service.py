@@ -101,7 +101,7 @@ SIDE_NAMES = {"left": "Left hand", "right": "Right hand"}
 BRIDGE_REBUILD_HINT = (
     "rebuild and restart the bridge: "
     "bash ~/R1Ghand/scripts/GHand-R1-real/build_r1_bridges.sh "
-    "/home/gl/unitree_sdk2-main, then pkill -f r1_arm_json_bridge and restart it"
+    "~/unitree_sdk2, then pkill -f r1_arm_json_bridge and restart it"
 )
 
 

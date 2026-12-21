@@ -3,14 +3,15 @@
   <compiler angle="radian" meshdir="../meshes/r1" autolimits="true" discardvisual="false" />
   <default>
     <joint damping="0.001" armature="0.01" frictionloss="0.1" />
-    <joint damping="0.5" armature="0.01" />
-    <motor ctrlrange="-1 1" ctrllimited="true" />
+    <default class="ghand">
+      <joint damping="0.5" armature="0.01" />
+      <motor ctrlrange="-1 1" ctrllimited="true" />
+    </default>
   </default>
   <asset>
     <mesh name="pelvis_link" file="pelvis_link.STL" />
     <mesh name="waist_roll_link" file="waist_roll_link.STL" />
     <mesh name="waist_yaw_link" file="waist_yaw_link.STL" />
-    <mesh name="torso_link_h1" file="torso_link.STL" />
     <mesh name="left_shoulder_pitch_link" file="left_shoulder_pitch_link.STL" />
     <mesh name="left_shoulder_roll_link" file="left_shoulder_roll_link.STL" />
     <mesh name="left_shoulder_yaw_link" file="left_shoulder_yaw_link.STL" />
@@ -24,44 +25,44 @@
     <mesh name="head_pitch_link" file="head_pitch_link.STL" />
     <mesh name="head_yaw_link" file="head_yaw_link.STL" />
     <mesh name="imu_in_pelvis_link" file="imu_in_pelvis_link.STL" />
-    <mesh name="left_base_link" content_type="model/stl" file="../meshes/hand/left/base_link.STL" />
-    <mesh name="left_ff_mcp_aa_link" content_type="model/stl" file="../meshes/hand/left/ff_mcp_aa_link.STL" />
-    <mesh name="left_index_dip_link" content_type="model/stl" file="../meshes/hand/left/index_dip_link.STL" />
-    <mesh name="left_index_mcp_link" content_type="model/stl" file="../meshes/hand/left/index_mcp_link.STL" />
-    <mesh name="left_index_pip_link" content_type="model/stl" file="../meshes/hand/left/index_pip_link.STL" />
-    <mesh name="left_little_dip_link" content_type="model/stl" file="../meshes/hand/left/little_dip_link.STL" />
-    <mesh name="left_little_mcp_link" content_type="model/stl" file="../meshes/hand/left/little_mcp_link.STL" />
-    <mesh name="left_little_pip_link" content_type="model/stl" file="../meshes/hand/left/little_pip_link.STL" />
-    <mesh name="left_middle_dip_link" content_type="model/stl" file="../meshes/hand/left/middle_dip_link.STL" />
-    <mesh name="left_middle_mcp_link" content_type="model/stl" file="../meshes/hand/left/middle_mcp_link.STL" />
-    <mesh name="left_middle_pip_link" content_type="model/stl" file="../meshes/hand/left/middle_pip_link.STL" />
-    <mesh name="left_ring_dip_link" content_type="model/stl" file="../meshes/hand/left/ring_dip_link.STL" />
-    <mesh name="left_ring_mcp_link" content_type="model/stl" file="../meshes/hand/left/ring_mcp_link.STL" />
-    <mesh name="left_ring_pip_link" content_type="model/stl" file="../meshes/hand/left/ring_pip_link.STL" />
-    <mesh name="left_thumb_ip_link" content_type="model/stl" file="../meshes/hand/left/thumb_ip_link.STL" />
-    <mesh name="left_thumb_mcp_link" content_type="model/stl" file="../meshes/hand/left/thumb_mcp_link.STL" />
-    <mesh name="left_thumb_tmc_aa_link" content_type="model/stl" file="../meshes/hand/left/thumb_tmc_aa_link.STL" />
-    <mesh name="left_thumb_tmc_fe_link" content_type="model/stl" file="../meshes/hand/left/thumb_tmc_fe_link.STL" />
-    <mesh name="left_thumb_tmc_ps_link" content_type="model/stl" file="../meshes/hand/left/thumb_tmc_ps_link.STL" />
-    <mesh name="right_base_link" content_type="model/stl" file="../meshes/hand/right/base_link.STL" />
-    <mesh name="right_ff_mcp_aa_link" content_type="model/stl" file="../meshes/hand/right/ff_mcp_aa_link.STL" />
-    <mesh name="right_index_dip_link" content_type="model/stl" file="../meshes/hand/right/index_dip_link.STL" />
-    <mesh name="right_index_mcp_link" content_type="model/stl" file="../meshes/hand/right/index_mcp_link.STL" />
-    <mesh name="right_index_pip_link" content_type="model/stl" file="../meshes/hand/right/index_pip_link.STL" />
-    <mesh name="right_little_dip_link" content_type="model/stl" file="../meshes/hand/right/little_dip_link.STL" />
-    <mesh name="right_little_mcp_link" content_type="model/stl" file="../meshes/hand/right/little_mcp_link.STL" />
-    <mesh name="right_little_pip_link" content_type="model/stl" file="../meshes/hand/right/little_pip_link.STL" />
-    <mesh name="right_middle_dip_link" content_type="model/stl" file="../meshes/hand/right/middle_dip_link.STL" />
-    <mesh name="right_middle_mcp_link" content_type="model/stl" file="../meshes/hand/right/middle_mcp_link.STL" />
-    <mesh name="right_middle_pip_link" content_type="model/stl" file="../meshes/hand/right/middle_pip_link.STL" />
-    <mesh name="right_ring_dip_link" content_type="model/stl" file="../meshes/hand/right/ring_dip_link.STL" />
-    <mesh name="right_ring_mcp_link" content_type="model/stl" file="../meshes/hand/right/ring_mcp_link.STL" />
-    <mesh name="right_ring_pip_link" content_type="model/stl" file="../meshes/hand/right/ring_pip_link.STL" />
-    <mesh name="right_thumb_ip_link" content_type="model/stl" file="../meshes/hand/right/thumb_ip_link.STL" />
-    <mesh name="right_thumb_mcp_link" content_type="model/stl" file="../meshes/hand/right/thumb_mcp_link.STL" />
-    <mesh name="right_thumb_tmc_aa_link" content_type="model/stl" file="../meshes/hand/right/thumb_tmc_aa_link.STL" />
-    <mesh name="right_thumb_tmc_fe_link" content_type="model/stl" file="../meshes/hand/right/thumb_tmc_fe_link.STL" />
-    <mesh name="right_thumb_tmc_ps_link" content_type="model/stl" file="../meshes/hand/right/thumb_tmc_ps_link.STL" />
+    <mesh name="left_base_link" content_type="model/stl" file="../hand/left/base_link.STL" />
+    <mesh name="left_ff_mcp_aa_link" content_type="model/stl" file="../hand/left/ff_mcp_aa_link.STL" />
+    <mesh name="left_index_dip_link" content_type="model/stl" file="../hand/left/index_dip_link.STL" />
+    <mesh name="left_index_mcp_link" content_type="model/stl" file="../hand/left/index_mcp_link.STL" />
+    <mesh name="left_index_pip_link" content_type="model/stl" file="../hand/left/index_pip_link.STL" />
+    <mesh name="left_little_dip_link" content_type="model/stl" file="../hand/left/little_dip_link.STL" />
+    <mesh name="left_little_mcp_link" content_type="model/stl" file="../hand/left/little_mcp_link.STL" />
+    <mesh name="left_little_pip_link" content_type="model/stl" file="../hand/left/little_pip_link.STL" />
+    <mesh name="left_middle_dip_link" content_type="model/stl" file="../hand/left/middle_dip_link.STL" />
+    <mesh name="left_middle_mcp_link" content_type="model/stl" file="../hand/left/middle_mcp_link.STL" />
+    <mesh name="left_middle_pip_link" content_type="model/stl" file="../hand/left/middle_pip_link.STL" />
+    <mesh name="left_ring_dip_link" content_type="model/stl" file="../hand/left/ring_dip_link.STL" />
+    <mesh name="left_ring_mcp_link" content_type="model/stl" file="../hand/left/ring_mcp_link.STL" />
+    <mesh name="left_ring_pip_link" content_type="model/stl" file="../hand/left/ring_pip_link.STL" />
+    <mesh name="left_thumb_ip_link" content_type="model/stl" file="../hand/left/thumb_ip_link.STL" />
+    <mesh name="left_thumb_mcp_link" content_type="model/stl" file="../hand/left/thumb_mcp_link.STL" />
+    <mesh name="left_thumb_tmc_aa_link" content_type="model/stl" file="../hand/left/thumb_tmc_aa_link.STL" />
+    <mesh name="left_thumb_tmc_fe_link" content_type="model/stl" file="../hand/left/thumb_tmc_fe_link.STL" />
+    <mesh name="left_thumb_tmc_ps_link" content_type="model/stl" file="../hand/left/thumb_tmc_ps_link.STL" />
+    <mesh name="right_base_link" content_type="model/stl" file="../hand/right/base_link.STL" />
+    <mesh name="right_ff_mcp_aa_link" content_type="model/stl" file="../hand/right/ff_mcp_aa_link.STL" />
+    <mesh name="right_index_dip_link" content_type="model/stl" file="../hand/right/index_dip_link.STL" />
+    <mesh name="right_index_mcp_link" content_type="model/stl" file="../hand/right/index_mcp_link.STL" />
+    <mesh name="right_index_pip_link" content_type="model/stl" file="../hand/right/index_pip_link.STL" />
+    <mesh name="right_little_dip_link" content_type="model/stl" file="../hand/right/little_dip_link.STL" />
+    <mesh name="right_little_mcp_link" content_type="model/stl" file="../hand/right/little_mcp_link.STL" />
+    <mesh name="right_little_pip_link" content_type="model/stl" file="../hand/right/little_pip_link.STL" />
+    <mesh name="right_middle_dip_link" content_type="model/stl" file="../hand/right/middle_dip_link.STL" />
+    <mesh name="right_middle_mcp_link" content_type="model/stl" file="../hand/right/middle_mcp_link.STL" />
+    <mesh name="right_middle_pip_link" content_type="model/stl" file="../hand/right/middle_pip_link.STL" />
+    <mesh name="right_ring_dip_link" content_type="model/stl" file="../hand/right/ring_dip_link.STL" />
+    <mesh name="right_ring_mcp_link" content_type="model/stl" file="../hand/right/ring_mcp_link.STL" />
+    <mesh name="right_ring_pip_link" content_type="model/stl" file="../hand/right/ring_pip_link.STL" />
+    <mesh name="right_thumb_ip_link" content_type="model/stl" file="../hand/right/thumb_ip_link.STL" />
+    <mesh name="right_thumb_mcp_link" content_type="model/stl" file="../hand/right/thumb_mcp_link.STL" />
+    <mesh name="right_thumb_tmc_aa_link" content_type="model/stl" file="../hand/right/thumb_tmc_aa_link.STL" />
+    <mesh name="right_thumb_tmc_fe_link" content_type="model/stl" file="../hand/right/thumb_tmc_fe_link.STL" />
+    <mesh name="right_thumb_tmc_ps_link" content_type="model/stl" file="../hand/right/thumb_tmc_ps_link.STL" />
   </asset>
   <worldbody>
     <body name="pedestal" pos="0 0 0.74">
@@ -69,7 +70,6 @@
       <body name="pelvis" pos="0 0 0">
         <site name="imu" size="0.01" pos="-0.0 -0.0 0." />
         <inertial pos="0.0269881 0.000184581 -0.0704106" quat="0.703476 0.707138 -0.0498219 0.0509351" mass="2.25001" diaginertia="0.00646721 0.00620017 0.00381749" />
-        <joint name="floating_base_joint" type="free" limited="false" actuatorfrclimited="false" />
         <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.79216 0.81961 0.93333 1" mesh="pelvis_link" />
         <geom pos="0.0762025 2.19914e-05 -0.0884315" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.79216 0.81961 0.93333 1" mesh="imu_in_pelvis_link" />
         <body name="waist_roll_link">
@@ -103,7 +103,7 @@
                       <inertial pos="0.068045 -0.001688 0.001392" quat="0.442664 0.566917 0.411512 0.559742" mass="0.324767" diaginertia="0.000717953 0.000704181 0.000156865" />
                       <joint name="left_wrist_roll_joint" axis="1 0 0" range="-1.9199 1.9199" actuatorfrcrange="-33 33" />
                       <site name="left_hand_mount" size="0.01" rgba="1 0 0 1" />
-                      <body name="left_hand_base" pos="0.05 0.0 0.0" quat="0.7071 0.0 0.7071 0.0">
+                      <body name="left_hand_base" pos="0.05 0.0 0.0" quat="0.7071 0.0 0.7071 0.0" childclass="ghand">
                         <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="left_base_link" />
                         <body name="left_little_mcp_link" pos="0.0341852 0.0010527 0.0926708" quat="0.682158 0 0.731205 0">
                           <inertial pos="-0.0148712 0.0050321 -3.90397e-05" quat="0.509362 0.506467 0.492119 0.491794" mass="0.0264425" diaginertia="3.74741e-06 3.38698e-06 1.12396e-06" />
@@ -221,7 +221,7 @@
                       <inertial pos="0.068045 0.001688 0.001392" quat="0.559742 0.411512 0.566917 0.442664" mass="0.324767" diaginertia="0.000717953 0.000704181 0.000156865" />
                       <joint name="right_wrist_roll_joint" axis="1 0 0" range="-1.9199 1.9199" actuatorfrcrange="-33 33" />
                       <site name="right_hand_mount" size="0.01" rgba="0 0 1 1" />
-                      <body name="right_hand_base" pos="0.05 -0.0 0.0" quat="0.7071 0.0 -0.7071 0.0">
+                      <body name="right_hand_base" childclass="ghand" pos="0.05 -0.0 0.0" quat="0.7071 0.0 -0.7071 0.0">
                         <geom type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="right_base_link" />
                         <body name="right_little_mcp_link" pos="0.0341852 -0.0010527 0.0926708" quat="0.682158 0 0.731205 0">
                           <inertial pos="-0.0148712 0.0050321 -3.90397e-05" quat="0.509362 0.506467 0.492119 0.491794" mass="0.0264425" diaginertia="3.74741e-06 3.38698e-06 1.12396e-06" />
@@ -364,7 +364,7 @@
     <motor name="right_middle_mcp_motor" joint="right_middle_mcp" gear="100" ctrlrange="-1 1" />
     <motor name="right_middle_pip_motor" joint="right_middle_pip" gear="100" ctrlrange="-1 1" />
     <motor name="right_middle_dip_motor" joint="right_middle_dip" gear="100" ctrlrange="-1 1" />
-    <motor name="right_index_mcp_aa_motor" joint="right_index_mcp_aa" gear="100" ctrlrange="-1 1" />
+    <motor name="right_ff_mcp_aa_motor" joint="right_ff_mcp_aa" gear="100" ctrlrange="-1 1" />
     <motor name="right_index_mcp_motor" joint="right_index_mcp" gear="100" ctrlrange="-1 1" />
     <motor name="right_index_pip_motor" joint="right_index_pip" gear="100" ctrlrange="-1 1" />
     <motor name="right_index_dip_motor" joint="right_index_dip" gear="100" ctrlrange="-1 1" />

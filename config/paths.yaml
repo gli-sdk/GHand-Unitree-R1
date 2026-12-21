@@ -30,15 +30,15 @@ glove:
 
 sdk:
   unitree_sdk2: ~/unitree_sdk2
-  adaptive_grasp_src: ~/GHand-Python-SDK-V2.0.2/src
+  adaptive_grasp_src: ~/GHand-Python-SDK-V2.0.1/src
   # 无头桥（ghand-manus-teleop-cpp @ 65ca56c 的 worktree，旧布局才有 ghand_teleop
   # 这个 target）。已打补丁：默认只发 UDP、不连真手（AutoConnect() 会和本 GUI 的
   # pysoem 在同一块网卡上各起一个 EtherCAT master）。要让它自己驱动真手就设
   # GHAND_TELEOP_DRIVE_HARDWARE=1——但那样必须停掉 GUI 的动手链路。
-  manus_bin: ~/GHand-Teleop/ghand-teleop-65ca56c/build-linux/ghand_teleop
-  manus_build_dir: ~/GHand-Teleop/ghand-teleop-65ca56c/build-linux
+  manus_bin: external/ghand-viewer/ghand_teleop
+  manus_build_dir: external/ghand-viewer
   # 启能(QnBot)手套遥操示例（pan_add_qn 分支）。GUI 的启能手套链路已改为按
   # V2.0.2 SDK 教程 08.glove_control.py 直读手套 UDP 原始流，不再启动此二进制
   # （其依赖的 qnbot 算法包未随仓库分发，启动即报 no ready compatible stable
   # package version）；此路径仅作参考保留（loader 仍要求该键存在）。
-  qnbot_bin: ~/GHand-Teleop/ghand-manus-teleop-cpp/build-linux/output/05_qn_viewer_teleop
+  qnbot_bin: external/ghand-teleop/output/05_qn_viewer_teleop

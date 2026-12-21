@@ -1,0 +1,5 @@
+-r teleop.txt
+pysoem>=0.2.0
+netifaces>=0.11.0
+matplotlib
+collision_sdk @ git+https://gitee.com/glitech/collision-collisions-detection.git@731707290301306c869c0898733ab4da3e2a81ca

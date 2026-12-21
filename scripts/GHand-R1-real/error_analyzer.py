@@ -134,7 +134,7 @@ def ghand_error_text(err) -> str:
 # 桥重建提示（旧版桥不创建 diag shm）
 BRIDGE_REBUILD_HINT = (
     "请重建并重启桥: bash ~/R1Ghand/scripts/GHand-R1-real/build_r1_bridges.sh "
-    "/home/gl/unitree_sdk2-main，然后 pkill -f r1_arm_json_bridge 后重新启动"
+    "~/unitree_sdk2，然后 pkill -f r1_arm_json_bridge 后重新启动"
 )
 
 

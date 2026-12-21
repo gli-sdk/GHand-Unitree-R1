@@ -372,9 +372,9 @@ def load_config(config_dir: Path | None = None) -> R1GConfig:
                 viewer_ports={
                     str(k): int(v) for k, v in teleop_manus["viewer_ports"].items()
                 },
-                viewer_exe=str(teleop_manus["viewer_exe"]),
-                viewer_urdf_left=str(teleop_manus["viewer_urdf_left"]),
-                viewer_urdf_right=str(teleop_manus["viewer_urdf_right"]),
+                viewer_exe=str(_resolve(package_root, teleop_manus["viewer_exe"])),
+                viewer_urdf_left=str(_resolve(package_root, teleop_manus["viewer_urdf_left"])),
+                viewer_urdf_right=str(_resolve(package_root, teleop_manus["viewer_urdf_right"])),
             ),
             qnbot=QnTeleopConfig(
                 glove_udp_ip=str(teleop_qnbot.get("glove_udp_ip", "0.0.0.0")),
