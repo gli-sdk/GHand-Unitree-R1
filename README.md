@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh.md)
 
-Control the arms of a Unitree R1 A5 with PICO 4 controllers and operate two GHand5 dexterous hands. GHand-Unitree-R1 includes an Isaac Lab simulation, robot models and a desktop application for physical hardware.
+Control the arms of a Unitree R1 A5 with PICO 4 controllers and operate two GHand dexterous hands. GHand-Unitree-R1 includes an Isaac Lab simulation, robot models and a desktop application for physical hardware.
 
 [Simulation](docs/simulation.md) · [Real robot](docs/real_robot.md) · [Robot models](urdf/) · [Troubleshooting](docs/troubleshooting.md)
 

@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-GHand-Unitree-R1 是面向宇树 R1 A5 上半身与双 GHand5 灵巧手的开源遥操作项目。你可以用 PICO 4 手柄控制双臂，在 Isaac Lab 中验证动作，也可以通过桌面控制界面操作实机和灵巧手。
+GHand-Unitree-R1 是面向宇树 R1 A5 上半身与双 GHand 灵巧手的开源遥操作项目。你可以用 PICO 4 手柄控制双臂，在 Isaac Lab 中验证动作，也可以通过桌面控制界面操作实机和灵巧手。
 
 [仿真指南](docs/simulation.zh.md) · [实机部署](docs/real_robot.zh.md) · [机器人模型](urdf/) · [常见问题](docs/troubleshooting.zh.md)
 
