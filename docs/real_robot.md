@@ -4,6 +4,8 @@
 
 > **Before starting the DDS bridge**, follow the robot manufacturer's startup and emergency stop procedures. The bridge requests release of the motion controller and publishes low-level commands. Clear the workspace, check the emergency stop and ensure no other process is commanding the robot.
 
+Start each new terminal in the repository root.
+
 ## 1. Prepare the PC
 
 Use Ubuntu 22.04 x86_64 with ROS 2 Humble and system Python 3.10. The bridge links the SDK’s bundled x86_64 archive directly. Hardware control does not require Isaac Lab.
@@ -11,11 +13,10 @@ Use Ubuntu 22.04 x86_64 with ROS 2 Humble and system Python 3.10. The bridge lin
 ```bash
 sudo apt install build-essential git python3-dev python3-tk python3-pip ros-humble-pinocchio
 source /opt/ros/humble/setup.bash
-python3 -m pip install --user -r ~/ghand_r1/requirements/real_robot.txt
+python3 -m pip install --user -r requirements/real_robot.txt
 python3 -c "import tkinter, pysoem, casadi, pinocchio, yaml"
 git clone https://github.com/unitreerobotics/unitree_sdk2.git ~/unitree_sdk2
 git -C ~/unitree_sdk2 checkout --detach b7fec6020eb93d4c059a6edf19905e12a75a8d3d
-cd ~/ghand_r1
 ./scripts/GHand-R1-real/build_r1_bridges.sh ~/unitree_sdk2
 ```
 
@@ -27,9 +28,9 @@ Use GHand Python SDK V2.0.1 with the supplied patch, which also adapts the SDK t
 
 ```bash
 git clone --branch V2.0.1 https://github.com/gli-sdk/GHand-Python-SDK.git ~/GHand-Python-SDK-V2.0.1
+patch_file="$PWD/scripts/GHand-R1-real/sdk_slave_index.patch"
 cd ~/GHand-Python-SDK-V2.0.1
 git checkout --detach f5e7015a87c2a8081574e405e6ce4a3a6a125635
-patch_file=~/ghand_r1/scripts/GHand-R1-real/sdk_slave_index.patch
 git apply --check "$patch_file" && git apply "$patch_file"
 PYTHONPATH="$PWD/src" python3 -c 'import inspect, ghand; from ghand.comm.ethercat_client import EthercatClient; print(ghand.__file__); inspect.signature(EthercatClient).bind(slave_index=0, shared_master=None)'
 ```
@@ -40,7 +41,7 @@ PYTHONPATH="$PWD/src" python3 -c 'import inspect, ghand; from ghand.comm.etherca
 2. In a second terminal, identify the interface connected to the R1. Enter its name below after completing the safety checks. Reserve a separate adapter for EtherCAT.
 
 ```bash
-cd ~/ghand_r1/scripts/GHand-R1-real
+cd scripts/GHand-R1-real
 ip -br link
 read -rp "R1 DDS interface: " R1_IFACE
 test -n "$R1_IFACE" && ./r1_arm_json_bridge "$R1_IFACE"
@@ -50,7 +51,6 @@ test -n "$R1_IFACE" && ./r1_arm_json_bridge "$R1_IFACE"
 
 ```bash
 source /opt/ros/humble/setup.bash
-cd ~/ghand_r1
 python3 scripts/GHand-R1-real/control_r1ghand_gui_direct.py
 ```
 

@@ -5,12 +5,12 @@
 不是网上常见的眼在手内 AX=XB 教程那套。标定结果只在标定时的**参考位（头+腰）**有效
 （无需回零：把头部摆到你想要的观察位、腰部摆到常用朝向，脚本自动锁定该位置为参考位）。
 
-在 Ubuntu 22.04 上安装标定和相机接收依赖。标定结果仅适用于采集设备，请在本机重新生成。
+在 Ubuntu 22.04 上，从仓库根目录安装标定和相机接收依赖。标定结果仅适用于采集设备，请在本机重新生成。
 
 ```bash
 sudo apt install libgl1 libglib2.0-0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
-python3 -m pip install --user -r ~/ghand_r1/requirements/calibration.txt
-cd ~/ghand_r1/scripts/GHand-R1-real/hand_eye_calib
+python3 -m pip install --user -r requirements/calibration.txt
+cd scripts/GHand-R1-real/hand_eye_calib
 ```
 
 ## 流程总览（两步，缺一不可）

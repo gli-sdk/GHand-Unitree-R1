@@ -1,4 +1,4 @@
-# Python
+# Python environments, builds and caches
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,59 +6,50 @@ __pycache__/
 .eggs/
 build/
 dist/
-
-# 虚拟环境 / 缓存
 .venv/
 venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 
-# 日志 / 临时
-*.log
-/tmp/
-
-# 编辑器 / IDE
+# Local tools and OS files
 .vscode/
 .idea/
 *.swp
 /.claude/
-
-# 系统
 .DS_Store
 Thumbs.db
 
-# Isaac Lab / RL 训练产物（体积大，按需保留）
+# Logs, runtime state and IK caches
+*.log
 logs/
-
-# R1Ghand 特有：备份 / 运行期缓存
+/tmp/
 *.bak*
 *.pkl
 *.casadi
 out*.json
 
-# 遥操录制数据与外部依赖（体积大，不入库；重新生成方法见 README）
-/recordings/
+# External dependencies and local DDS bridge
 /external/
+/scripts/GHand-R1-real/r1_arm_json_bridge
 
-# USD 旧转换版本（只保留 usd/v2）
-/usd/R1Ghand*/
-
-# USD 转换产物（含本机绝对路径与哈希缓存，重新生成方法见 README §6）
-usd/config.yaml
-usd/v2/config.yaml
-.asset_hash
-
-# 手部网格备份
-/meshes/hand.bak/
-
-# 本地编译的桥二进制（源码在 scripts/GHand-R1-real/，用 build_r1_bridges.sh 构建）
-scripts/GHand-R1-real/r1_arm_json_bridge
-
-# Device calibration and local experiments
-/scripts/GHand-R1-real/hand_eye_calib/calib/
-/scripts/GHand-R1-real/hand_eye_calib/eyetohand_blog/
-/scripts/GHand-R1-real/hand_eye_calib/poses_handeye.jsonl
+# Recordings and camera capture sessions
+/recordings/
+/scripts/global_camera_dataset/sessions/
 /scripts/global_camera_dataset/calib/
+
+# Device-specific calibration and local experiments
+/scripts/parcel_sorting/data/head_ref.json
+/scripts/GHand-R1-real/hand_eye_calib/aruco_*_id*_*cm.png
+/scripts/GHand-R1-real/hand_eye_calib/calib/
 /scripts/GHand-R1-real/hand_eye_calib/images_intrinsics/
+/scripts/GHand-R1-real/hand_eye_calib/poses_handeye.jsonl
 /scripts/GHand-R1-real/hand_eye_calib/poses_imgs/
+/scripts/GHand-R1-real/hand_eye_calib/eyetohand_blog/
+
+# Mesh backups, legacy USD exports and local conversion metadata
+/meshes/hand.bak/
+/usd/R1Ghand*/
+/usd/config.yaml
+/usd/v2/config.yaml
+.asset_hash

@@ -2,6 +2,8 @@
 
 [首页](../README.zh.md) · [仿真](simulation.zh.md) · [实机部署](real_robot.zh.md)
 
+每次打开新终端后，请先进入仓库根目录。
+
 ## PICO 4
 
 [下载 Ubuntu 22.04 amd64 安装包](https://github.com/XR-Robotics/XRoboToolkit-PC-Service/releases/tag/v1.0.0)。安装后确认 ConsoleDemo 有执行权限。
@@ -16,7 +18,6 @@ test -x /opt/apps/roboticsservice/ConsoleDemo || sudo chmod +x /opt/apps/robotic
 将头显和电脑接入同一网络。按提示输入电脑的 Wi-Fi IPv4 地址，在头显的 PC 服务设置中填写相同地址。默认服务端口为 63901。
 
 ```bash
-cd ~/ghand_r1
 ip -4 -br address
 read -rp "PC Wi-Fi IPv4: " PICO_PC_IP
 export PICO_PC_IP

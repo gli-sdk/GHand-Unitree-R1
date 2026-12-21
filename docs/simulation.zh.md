@@ -2,6 +2,8 @@
 
 [首页](../README.zh.md) · [常见问题](troubleshooting.zh.md)
 
+每次打开新终端后，请先进入仓库根目录。
+
 ## 1. 加载场景
 
 使用配备 NVIDIA GPU 的 Ubuntu 22.04 主机。创建仿真环境后，按 [Isaac Lab 安装指南](https://isaac-sim.github.io/IsaacLab/main/source/setup/installation/index.html) 选择项目使用的版本，安装 Isaac Sim 5.1.0 和 Isaac Lab 2.3.2。
@@ -14,8 +16,7 @@ conda activate isaaclab_stable
 安装完成后，在同一环境中执行以下命令。
 
 ```bash
-cd ~/ghand_r1
-python -m pip install -r ~/ghand_r1/requirements/simulation.txt
+python -m pip install -r requirements/simulation.txt
 python -c "from isaaclab.app import AppLauncher"
 mkdir -p tmp
 python scripts/GHand-R1-sim/run_r1ghand.py --mode gui
@@ -28,7 +29,6 @@ python scripts/GHand-R1-sim/run_r1ghand.py --mode gui
 另开终端，使用 Conda 环境之外的系统 Python 3.10 和 ROS 2 Humble。为该解释器安装机器人运动学库 Pinocchio 的 Python 绑定。首次启动遥操前先生成模型缓存。
 
 ```bash
-cd ~/ghand_r1
 source /opt/ros/humble/setup.bash
 sudo apt install python3-tk python3-pip ros-humble-pinocchio
 python3 -m pip install --user -r requirements/teleop.txt
@@ -43,7 +43,6 @@ test -s scripts/GHand-R1-sim/r1_a5_ik_cache.pkl && echo "IK cache ready"
 
 ```bash
 source /opt/ros/humble/setup.bash
-cd ~/ghand_r1
 python3 scripts/GHand-R1-sim/pico_sim_teleop.py
 ```
 

@@ -1,8 +1,8 @@
-# GHand-R1
+# GHand-Unitree-R1
 
 **English** | [简体中文](README.zh.md)
 
-Control the arms of a Unitree R1 A5 with PICO 4 controllers and operate two GHand5 dexterous hands. GHand-R1 includes an Isaac Lab simulation, robot models and a desktop application for physical hardware.
+Control the arms of a Unitree R1 A5 with PICO 4 controllers and operate two GHand5 dexterous hands. GHand-Unitree-R1 includes an Isaac Lab simulation, robot models and a desktop application for physical hardware.
 
 [Simulation](docs/simulation.md) · [Real robot](docs/real_robot.md) · [Robot models](urdf/) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -26,19 +26,16 @@ Control the arms of a Unitree R1 A5 with PICO 4 controllers and operate two GHan
 
 | Project | Purpose | Repository |
 |---|---|---|
-| GHand Python SDK | Connect to GHand devices, send commands and read feedback | [GitHub](https://github.com/gli-sdk/GHand-Python-SDK) · [Gitee](https://gitee.com/glitech/GHand-Python-SDK) |
-| GHand Assets | Download GHand models in URDF, MJCF and USD formats with their meshes | [GitHub](https://github.com/gli-sdk/GHand-Assets) · [Gitee](https://gitee.com/glitech/ghand-assets) |
+| GHand Python SDK | Connect to GHand devices, send commands and read feedback | [GitHub](https://github.com/gli-sdk/GHand-Python-SDK) |
+| GHand Assets | Download GHand models in URDF, MJCF and USD formats with their meshes | [GitHub](https://github.com/gli-sdk/GHand-Assets) |
 
 ## Quick start
 
-The commands below assume Ubuntu 22.04 and a checkout at `~/ghand_r1`. Keep the model directories together so relative mesh references resolve.
-
-On the GitHub repository page, select **Code → HTTPS** and copy the URL. Paste it when prompted below.
+The commands below assume Ubuntu 22.04. Keep the model directories together so relative mesh references resolve.
 
 ```bash
-read -rp "GitHub HTTPS URL: " REPO_URL
-git clone "$REPO_URL" ~/ghand_r1
-cd ~/ghand_r1
+git clone https://github.com/gli-sdk/GHand-Unitree-R1.git
+cd GHand-Unitree-R1
 ```
 
 ### Preview the simulation
@@ -81,4 +78,4 @@ For product inquiries and partnerships, email [info@glitech.com](mailto:info@gli
 
 The R1 A5 model, meshes and arm IK implementation draw on Unitree’s [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate). The DDS bridge is based on [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2). Hand control uses the [GHand Python SDK](https://github.com/gli-sdk/GHand-Python-SDK).
 
-GHand-R1 is distributed under the [Apache License 2.0](LICENSE). Third-party code and assets retain their respective licenses. See [third-party notices and pending permissions](THIRD_PARTY_NOTICES.md).
+GHand-Unitree-R1 is distributed under the [Apache License 2.0](LICENSE). Third-party code and assets retain their respective licenses. See [third-party notices and pending permissions](THIRD_PARTY_NOTICES.md).

@@ -42,10 +42,12 @@ global_camera_dataset/
 
 ## 用法
 
+以下命令从仓库根目录执行。
+
 ### 小界面（推荐）
 
 ```bash
-cd ~/R1Ghand/scripts/global_camera_dataset
+cd scripts/global_camera_dataset
 python3 capture_gui.py [--session 传送带区域] [--balance 1.0] [--port 5001]
 ```
 
@@ -60,7 +62,7 @@ python3 capture_gui.py [--session 传送带区域] [--balance 1.0] [--port 5001]
 ### 命令行脚本
 
 ```bash
-cd ~/R1Ghand/scripts/global_camera_dataset
+cd scripts/global_camera_dataset
 python3 capture_dataset.py [--session 传送带区域] [--balance 1.0] [--interval 0]
 ```
 

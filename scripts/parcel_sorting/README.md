@@ -1,8 +1,8 @@
 # parcel_sorting — Parcel Sorting GUI for R1 + GHand5
 
 Standalone GUI for the parcel-sorting application (快递分拣), independent of the
-other script folders under `~/R1Ghand/scripts` — no imports from sibling script
-folders; only `~/R1Ghand/config` and the GHand Python SDK are shared.
+other script folders under `scripts` — no imports from sibling script
+folders; only `config` and the GHand Python SDK are shared.
 
 Functionality inherited from `GHand-R1-real/control_r1ghand_gui_direct.py`:
 
@@ -20,8 +20,10 @@ Functionality inherited from `GHand-R1-real/control_r1ghand_gui_direct.py`:
 
 ## Run
 
+From the repository root, run the following command.
+
 ```bash
-cd ~/R1Ghand && python3 scripts/parcel_sorting/main.py
+python3 scripts/parcel_sorting/main.py
 ```
 
 (Needs the GHand SDK importable — `~/GHand-Python-SDK-V2.0.1/src` on PYTHONPATH —

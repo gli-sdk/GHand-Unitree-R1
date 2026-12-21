@@ -2,6 +2,8 @@
 
 [Home](../README.md) · [Troubleshooting](troubleshooting.md)
 
+Start each new terminal in the repository root.
+
 ## 1. Open the scene
 
 Use Ubuntu 22.04 with an NVIDIA GPU. Create the simulation environment, then follow the [Isaac Lab installation guide](https://isaac-sim.github.io/IsaacLab/main/source/setup/installation/index.html) for the project versions, Isaac Sim 5.1.0 and Isaac Lab 2.3.2.
@@ -14,8 +16,7 @@ conda activate isaaclab_stable
 After installation, run the following in the same environment.
 
 ```bash
-cd ~/ghand_r1
-python -m pip install -r ~/ghand_r1/requirements/simulation.txt
+python -m pip install -r requirements/simulation.txt
 python -c "from isaaclab.app import AppLauncher"
 mkdir -p tmp
 python scripts/GHand-R1-sim/run_r1ghand.py --mode gui
@@ -28,7 +29,6 @@ Look for the R1 upper body with both hands and check that `tmp/r1ghand_state.jso
 In a fresh terminal outside Conda, use Ubuntu’s Python 3.10 and ROS 2 Humble. Install the robotics Pinocchio bindings for this interpreter. Generate the model cache once before starting the simulation controller.
 
 ```bash
-cd ~/ghand_r1
 source /opt/ros/humble/setup.bash
 sudo apt install python3-tk python3-pip ros-humble-pinocchio
 python3 -m pip install --user -r requirements/teleop.txt
@@ -43,7 +43,6 @@ Follow the [PICO setup](configuration.md) and start the bridge in this terminal.
 
 ```bash
 source /opt/ros/humble/setup.bash
-cd ~/ghand_r1
 python3 scripts/GHand-R1-sim/pico_sim_teleop.py
 ```
 

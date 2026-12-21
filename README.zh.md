@@ -1,8 +1,8 @@
-# GHand-R1
+# GHand-Unitree-R1
 
 [English](README.md) | **简体中文**
 
-GHand-R1 是面向宇树 R1 A5 上半身与双 GHand5 灵巧手的开源遥操作项目。你可以用 PICO 4 手柄控制双臂，在 Isaac Lab 中验证动作，也可以通过桌面控制界面操作实机和灵巧手。
+GHand-Unitree-R1 是面向宇树 R1 A5 上半身与双 GHand5 灵巧手的开源遥操作项目。你可以用 PICO 4 手柄控制双臂，在 Isaac Lab 中验证动作，也可以通过桌面控制界面操作实机和灵巧手。
 
 [仿真指南](docs/simulation.zh.md) · [实机部署](docs/real_robot.zh.md) · [机器人模型](urdf/) · [常见问题](docs/troubleshooting.zh.md)
 
@@ -26,19 +26,16 @@ GHand-R1 是面向宇树 R1 A5 上半身与双 GHand5 灵巧手的开源遥操�
 
 | 项目 | 用途 | 仓库 |
 |---|---|---|
-| GHand Python SDK | 连接灵巧手、发送控制指令并读取状态 | [GitHub](https://github.com/gli-sdk/GHand-Python-SDK) · [Gitee](https://gitee.com/glitech/GHand-Python-SDK) |
-| GHand Assets | 获取 GHand 灵巧手的 URDF、MJCF、USD 模型及网格资源 | [GitHub](https://github.com/gli-sdk/GHand-Assets) · [Gitee](https://gitee.com/glitech/ghand-assets) |
+| GHand Python SDK | 连接灵巧手、发送控制指令并读取状态 | [GitHub](https://github.com/gli-sdk/GHand-Python-SDK) |
+| GHand Assets | 获取 GHand 灵巧手的 URDF、MJCF、USD 模型及网格资源 | [GitHub](https://github.com/gli-sdk/GHand-Assets) |
 
 ## 快速开始
 
-以下命令以 Ubuntu 22.04 为例，将仓库克隆到 `~/ghand_r1`。模型通过相对路径引用网格资源，请保留仓库目录结构。
-
-在 GitHub 仓库首页选择 **Code → HTTPS**，复制仓库地址，运行以下命令并按提示粘贴地址。
+以下命令以 Ubuntu 22.04 为例。模型通过相对路径引用网格资源，请保留仓库目录结构。
 
 ```bash
-read -rp "GitHub HTTPS URL: " REPO_URL
-git clone "$REPO_URL" ~/ghand_r1
-cd ~/ghand_r1
+git clone https://github.com/gli-sdk/GHand-Unitree-R1.git
+cd GHand-Unitree-R1
 ```
 
 ### 预览仿真场景
@@ -81,4 +78,4 @@ python scripts/GHand-R1-sim/run_r1ghand.py --mode gui
 
 R1 A5 模型、网格及双臂逆运动学实现来自或改编自宇树的 [xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate)。DDS 桥基于 [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2)，灵巧手控制使用 [GHand Python SDK](https://github.com/gli-sdk/GHand-Python-SDK)。
 
-GHand-R1 采用 [Apache License 2.0](LICENSE)。第三方代码和资源遵循各自的许可证。 详见[第三方声明及待确认授权](THIRD_PARTY_NOTICES.md)。
+GHand-Unitree-R1 采用 [Apache License 2.0](LICENSE)。第三方代码和资源遵循各自的许可证。 详见[第三方声明及待确认授权](THIRD_PARTY_NOTICES.md)。

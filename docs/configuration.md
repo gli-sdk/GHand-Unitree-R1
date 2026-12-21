@@ -2,6 +2,8 @@
 
 [Home](../README.md) · [Simulation](simulation.md) · [Hardware setup](real_robot.md)
 
+Start each new terminal in the repository root.
+
 ## PICO 4
 
 [Download the Ubuntu 22.04 amd64 package](https://github.com/XR-Robotics/XRoboToolkit-PC-Service/releases/tag/v1.0.0). Check that ConsoleDemo is executable after installation.
@@ -16,7 +18,6 @@ The [launcher](../scripts/run_pico_dual_bridge.sh) expects `ConsoleDemo`, `Robot
 Connect the headset and PC to the same network. Enter the PC’s Wi-Fi IPv4 address below and use that address for the PC service on the headset. The default service port is 63901.
 
 ```bash
-cd ~/ghand_r1
 ip -4 -br address
 read -rp "PC Wi-Fi IPv4: " PICO_PC_IP
 export PICO_PC_IP
